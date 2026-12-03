@@ -109,3 +109,6 @@
 .lk-app .hp-top #sync-pill, .lk-app .hp-top #acct { flex: 0 0 auto; }
 @media (max-width: 420px) { .lk-app .hp-logo { height: 22px; } .lk-app .hp-title { font-size: 17px; } }
 @media (max-width: 380px) { .lk-app .hp-logo { display: none; } }
+/* iPad: logo tidak terpotong */
+.go .top .wordmark { flex: none; }
+.go .top .wordmark .mr-logo { flex: none; width: 113px; min-width: 113px; max-width: none; object-fit: contain; }
