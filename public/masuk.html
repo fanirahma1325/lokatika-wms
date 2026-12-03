@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="id" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#103c32">
+<meta name="robots" content="noindex">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Masuk Petugas · Lokatika</title>
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/theme.css">
+<link rel="stylesheet" href="css/admin-login.css"><link rel="stylesheet" href="css/unify.css">
+</head>
+<body class="login-page petugas">
+<main class="login-shell" aria-labelledby="login-heading">
+  <section class="login-hero" aria-label="Informasi Lokatika Kendali">
+    <div class="hero-brand">
+      <span class="hero-logo"><img src="assets/logo-gudang.svg" alt="Logo gudang"></span>
+      <div class="hero-brand-name"><strong>Lokatika</strong><span>APLIKASI PETUGAS</span></div>
+    </div>
+    <div class="hero-content">
+      <span class="hero-kicker"><span class="hero-kicker-dot"></span> iPAD &amp; HP GUDANG ETIKET</span>
+      <h2>Temukan etiket <em>dalam hitungan detik.</em></h2>
+      <p>Cari lokasi box, pindai label QR, lalu catat ambil, simpan, dan hitung. Semua catatan langsung tersinkron dengan Backoffice.</p>
+      <div class="hero-features" aria-label="Fitur utama">
+        <div class="hero-feature"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg></span><span><b>Cari lokasi</b><small>Nama, kode barang, atau kode box</small></span></div>
+        <div class="hero-feature"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M7 12h10"/></svg></span><span><b>Pindai label QR</b><small>Verifikasi box sebelum ambil &amp; simpan</small></span></div>
+        <div class="hero-feature"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.7L20 8M20 4v4h-4M20 12a8 8 0 0 1-13.7 5.7L4 16M4 20v-4h4"/></svg></span><span><b>Tersinkron</b><small>Data sama di iPad, HP, dan Backoffice</small></span></div>
+      </div>
+    </div>
+    <p class="hero-bottom">LOKATIKA <span>·</span> PETUGAS GUDANG</p>
+    <div class="hero-decoration" aria-hidden="true"><span></span><span></span><span></span></div>
+  </section>
+  <section class="login-content">
+    <div class="login-topline"><span class="topline-icon" aria-hidden="true">↗</span> AKSES PETUGAS</div>
+    <div class="login-heading-group">
+      <span class="login-eyebrow">SELAMAT DATANG</span>
+      <h1 id="login-heading">Masuk petugas</h1>
+      <p>Gunakan akun petugas yang dibuat admin. Sesi bertahan 12 jam di perangkat ini.</p>
+    </div>
+    <form id="f" autocomplete="on" class="login-form">
+      <label for="login-username">Nama pengguna</label>
+      <div class="input-shell"><span class="input-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></span><input id="login-username" name="user" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Masukkan nama pengguna" required autofocus></div>
+      <label for="login-password">Password</label>
+      <div class="input-shell pw"><span class="input-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg></span><input id="login-password" name="pass" type="password" autocomplete="current-password" placeholder="Masukkan password" required><button type="button" id="show" aria-label="Tampilkan password">Lihat</button></div>
+      <button class="login-submit" id="go" type="submit">Masuk <span aria-hidden="true">→</span></button>
+      <p class="err" id="err" role="alert" aria-live="polite"></p>
+    </form>
+    <div class="login-foot">
+      <p>Buka langsung:</p>
+      <div class="login-links"><a href="masuk.html?next=.%2F">Aplikasi iPad <span aria-hidden="true">↗</span></a><a href="masuk.html?next=hp.html">Halaman HP <span aria-hidden="true">↗</span></a><a href="login.html">Backoffice admin <span aria-hidden="true">↗</span></a></div>
+      <div class="session-mode"><span class="session-mode-dot" aria-hidden="true"></span><span class="mode" id="mode">Memeriksa server…</span></div>
+    </div>
+  </section>
+</main>
+<script type="module">
+  import { currentSession, login } from './js/auth.js';
+  const q = new URLSearchParams(location.search);
+  const raw = q.get('next') || './';
+  const next = /^(\.\/|index\.html|hp\.html)?([?#][\w=&%#.\-/]*)?$/.test(raw) ? (raw || './') : './';   // hanya halaman petugas (cegah open redirect)
+  const $ = s => document.querySelector(s);
+  const s = await currentSession();
+  if (s) location.replace(next);
+  const probe = await fetch('api/info', { cache: 'no-store' }).catch(() => null);
+  const server = !!probe && (probe.headers.get('content-type') || '').includes('application/json');
+  $('#mode').textContent = server ? 'Server sinkron aktif · sesi 12 jam' : 'Server sinkron belum aktif — hubungi admin';
+  if (!server) $('.session-mode').classList.add('off');
+  $('#show').onclick = () => { const i = $('[name=pass]'); i.type = i.type === 'password' ? 'text' : 'password'; $('#show').textContent = i.type === 'password' ? 'Lihat' : 'Tutup'; };
+  $('#f').onsubmit = async e => {
+    e.preventDefault(); $('#err').textContent = ''; $('#go').disabled = true; $('#go').textContent = 'Memeriksa…';
+    const fd = new FormData(e.target);
+    const r = await login(fd.get('user'), fd.get('pass'), { remember: true });
+    if (r.ok) return location.replace(next);
+    $('#err').textContent = r.error; $('#go').disabled = false; $('#go').innerHTML = 'Masuk <span aria-hidden="true">→</span>';
+    $('[name=pass]').select();
+  };
+</script>
+</body>
+</html>

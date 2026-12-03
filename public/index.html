@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="id" data-theme="light" class="auth-wait">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Lokatika">
+<meta name="theme-color" content="#0f3d30">
+<meta name="description" content="Lokatika — lokator etiket Gudang E-Tiket: cari lokasi box etiket dari iPad.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Lokatika</title>
+<style>.auth-wait body{visibility:hidden}</style>
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/go.css"><link rel="stylesheet" href="css/white.css"><link rel="stylesheet" href="css/soft.css"><link rel="stylesheet" href="css/theme.css"><link rel="stylesheet" href="css/simple.css"><link rel="stylesheet" href="css/unify.css">
+<script src="vendor/qrcode.js"></script>
+<script src="vendor/zxing-browser.min.js"></script>
+</head>
+<body class="go simple lk-app">
+<div class="app">
+  <div class="stage">
+    <header class="top">
+      <a class="wordmark" href="#beranda" aria-label="Lokatika, cari lokasi"><img class="mr-logo compact" src="assets/logo-gudang.svg" alt="Mustaka Rani"><span class="brand-divider"></span>Lokatika</a>
+      <nav class="tabs" id="tabs" aria-label="Menu utama"></nav>
+      <div class="top-tools"><span id="sync-pill"></span><span id="acct"></span></div>
+      <button class="scan-btn" data-act="scan" aria-label="Pindai barcode atau label box"><span aria-hidden="true">⌖</span> <span class="scan-txt">Pindai</span></button>
+    </header>
+    <main id="main" tabindex="-1"><div class="boot"><span class="loc-tag lg"><b>A01</b><i>-</i>1<i>-</i>01</span><p>Menyiapkan peta gudang…</p></div></main>
+  </div>
+</div>
+<aside class="ask" id="ask" aria-label="Tanya Lokatika" hidden></aside>
+<script type="module">import { guardApp } from './js/auth.js'; window.__session = guardApp();</script>
+<script type="module" src="js/go.js"></script>
+</body>
+</html>

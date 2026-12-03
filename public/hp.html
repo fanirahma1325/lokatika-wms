@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="id" data-theme="light" class="auth-wait">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lokatika HP">
+<meta name="theme-color" content="#0f3d30">
+<meta name="description" content="Lokatika HP — pindai label box dan barcode etiket dengan kamera ponsel.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Lokatika HP</title>
+<style>.auth-wait body{visibility:hidden}</style>
+<link rel="stylesheet" href="css/base.css"><link rel="stylesheet" href="css/theme.css"><link rel="stylesheet" href="css/hp.css"><link rel="stylesheet" href="css/unify.css">
+<script src="vendor/zxing-browser.min.js"></script>
+</head>
+<body class="hp lk-app">
+<header class="hp-top">
+  <img class="hp-logo" src="assets/logo-gudang.svg" alt="Mustaka Rani">
+  <span class="hp-title">Lokatika <b>HP</b></span>
+  <span id="sync-pill"></span>
+  <span id="acct"></span>
+</header>
+<nav class="hp-modes" id="modes" aria-label="Mode pindai">
+  <button data-mode="cari" class="on">Cari</button><button data-mode="ambil">Ambil</button><button data-mode="simpan">Simpan</button><button data-mode="hitung">Hitung</button>
+</nav>
+<section class="hp-cam" id="cam">
+  <video id="video" playsinline muted></video>
+  <div class="hp-frame"><i></i><i></i><i></i><i></i><span class="hp-laser"></span></div>
+  <div class="hp-cam-msg" id="cam-msg"></div>
+  <div class="hp-cam-btns"><button class="hp-round" id="torch" hidden aria-label="Senter">🔦</button><button class="hp-round" id="stop" hidden aria-label="Matikan kamera">✕</button></div>
+  <button class="hp-start" id="start"><span>⌖</span>Buka kamera</button>
+</section>
+<p class="hp-step" id="step"></p>
+<form class="hp-manual" id="manual"><input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ketik kode / nama, atau pakai scanner" aria-label="Kode atau nama"><label class="hp-photo" title="Foto kode">📷<input id="photo" type="file" accept="image/*" capture="environment" hidden></label><button>Cari</button></form>
+<main id="res" aria-live="polite"></main>
+<section class="hp-recent"><h3>Pindaian terakhir</h3><div id="recent"><p class="hint">Belum ada. Arahkan kamera ke QR label box atau barcode barang.</p></div></section>
+<footer class="hp-foot" id="foot"></footer>
+<div id="toast" role="status"></div>
+<script type="module">import { guardApp } from './js/auth.js'; window.__session = guardApp();</script>
+<script type="module" src="js/hp.js"></script>
+</body>
+</html>
