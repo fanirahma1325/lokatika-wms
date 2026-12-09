@@ -8,7 +8,8 @@ import { onScan, lastScanned } from './hid.js';
 import { CATS, thumb, tileBg, examples, catBySlug, catOf } from './etiket.js';
 import { recommendSlots, CONDITIONS } from './advisor.js';
 import { currentSession, login, logout, ROLES } from './auth.js';
-import { localAnswer, aiStatus, aiAnswer, shouldUseAI, SUGGESTIONS } from './assistant.js';
+import { mountTika } from './tika.js';
+import { stockView, bindStock, newStockState, stockSummary, todaySummary } from './insight.js';
 
 const ICON = {
   home: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>',
@@ -24,22 +25,19 @@ const ICON = {
   more: '<circle cx="5.5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18.5" cy="12" r="1.6"/>',
   ask: '<path d="M12 3.5c4.7 0 8.5 3.2 8.5 7.2s-3.8 7.2-8.5 7.2c-.9 0-1.8-.1-2.6-.3L5 19.5l1.2-3.6c-1.7-1.3-2.7-3.1-2.7-5.2 0-4 3.8-7.2 8.5-7.2Z"/>',
   user: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.9-3.6 3.9-5.6 7.5-5.6s6.6 2 7.5 5.6"/>',
+  out: '<path d="M12 15V3m0 0-4 4m4-4 4 4"/><path d="M4 13v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/>',
   ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
 };
 const svg = (k, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
-// Navigasi utama dibuat ringkas: Lokatika = lokator. Stok & transaksi resmi ada di Navision.
-const NAV = [['beranda', 'search', 'Cari'], ['peta', 'map', 'Peta'], ['lainnya', 'more', 'Lainnya']];
-const TITLES = { beranda: 'Cari', barang: 'Lokasi', box: 'Box', peta: 'Peta', lainnya: 'Lainnya', ambil: 'Ambil', simpan: 'Simpan', hitung: 'Hitung', riwayat: 'Riwayat', katalog: 'Contoh etiket' };
-const NAV_OF = { barang: 'beranda', box: 'beranda', cari: 'beranda', ambil: 'lainnya', simpan: 'lainnya', hitung: 'lainnya', riwayat: 'lainnya', katalog: 'lainnya' };
-
-let route = [], q = '', flow = null, tick = null;
-// Petugas = akun yang sedang masuk (dibuat admin di backoffice). iPad wajib login (lihat masuk.html).
+// Navigasi utama: semua menu kerja tampil di depan.
+const NAV = [['beranda', 'search', 'Cari'], ['ambil', 'pick', 'Ambil'], ['simpan', 'put', 'Simpan'], ['hitung', 'count', 'Hitung'], ['stok', 'box', 'Stok'], ['peta', 'map', 'Peta'], ['lainnya', 'more', 'Lainnya']];
+const TITLES = { beranda: 'Cari', barang: 'Lokasi', box: 'Box', peta: 'Peta', lainnya: 'Lainnya', ambil: 'Ambil', simpan: 'Simpan', hitung: 'Hitung', riwayat: 'Riwayat', katalog: 'Contoh etiket', stok: 'Stok gudang', terambil: 'Stok gudang' };
+const NAV_OF = { barang: 'beranda', box: 'beranda', cari: 'beranda', riwayat: 'lainnya', katalog: 'lainnya' };
+let route = [], q = '', flow = null, tick = null, pickSt = newStockState(), tika = null;
 let me = null;
 const operator = () => (me && me.exp > Date.now() ? me.nama || me.user : '');
 const who = () => ({ by: operator(), user: me?.user });
 const go = h => { location.hash = h; };
-
-// "Terakhir dicari" — disimpan per perangkat saja.
 const RECENT = 'lokatika-recent';
 const recent = () => { try { return JSON.parse(localStorage.getItem(RECENT) || '[]'); } catch { return []; } };
 const remember = c => { try { localStorage.setItem(RECENT, JSON.stringify([c, ...recent().filter(x => x !== c)].slice(0, 8))); } catch {} };
@@ -115,23 +113,32 @@ function findResults() {
   return `<div class="find-list">${box}${list.map(locRow).join('')}</div>${list.length === 30 ? '<p class="hint">Menampilkan 30 teratas. Ketik lebih spesifik untuk mempersempit.</p>' : ''}`;
 }
 function home() {
-  const items = recent().map(c => itemOf(c)).filter(Boolean);
+  const items = recent().map(c => itemOf(c)).filter(Boolean), T = todaySummary();
+  const tile = (href, ic, t, sub, cls = '') => `<a class="launch ${cls}" href="${href}"><span class="launch-ic">${svg(ic)}</span><b>${t}</b><small>${sub}</small></a>`;
   return `<section class="finder">
-  <h1>Cari lokasi etiket</h1>
-  <p class="finder-sub">Ketik nama atau kode barang, atau pindai barcode / label box.</p>
+  <div class="finder-head"><div><h1>${(h => h < 11 ? 'Selamat pagi' : h < 15 ? 'Selamat siang' : h < 18 ? 'Selamat sore' : 'Selamat malam')(new Date().getHours())}${operator() ? ', ' + esc(operator()) : ''}</h1><p class="finder-sub">${new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · cari etiket atau pilih menu kerja.</p></div>
+    <div class="today-mini"><span><b>${T.picks}</b> ambil</span><span><b>${T.puts}</b> masuk</span><span><b>${T.counts}</b> hitung</span><small>hari ini</small></div></div>
   <div class="finder-bar"><label class="searchbox">${svg('search', 'lens')}<input id="q" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Nama, kode barang, atau kode box" value="${esc(q)}" aria-label="Cari etiket"></label>
     <button class="find-scan" data-act="scan">${svg('scan')}<span>Pindai</span></button></div>
   <div id="results">${findResults()}</div>
-  <div id="home-rest" ${q.trim() ? 'hidden' : ''}>${items.length
-    ? `<div class="find-head"><h2>Terakhir dicari</h2><button class="link-btn" data-act="clear-recent">Hapus</button></div><div class="find-list">${items.map(locRow).join('')}</div>`
-    : `<ol class="how"><li><b>Cari</b><span>nama atau kode barang</span></li><li><b>Lihat kode box</b><span>contoh ${tag('A01-1-01', 'sm')}</span></li><li><b>Ikuti peta</b><span>rute dari pintu ke rak</span></li></ol>`}</div>
+  <div id="home-rest" ${q.trim() ? 'hidden' : ''}>
+    <div class="launch-grid">
+      ${tile('#ambil', 'pick', 'Ambil', 'Keluarkan barang dari box', 'l-out')}
+      ${tile('#simpan', 'put', 'Simpan', 'Barang masuk ke box', 'l-in')}
+      ${tile('#hitung', 'count', 'Hitung', 'Cek fisik isi box', 'l-count')}
+      ${(() => { const S = stockSummary(); return tile('#stok', 'box', 'Stok gudang', `${fmt(S.ada)} SKU ada stok · ${fmt(S.tipis)} menipis`, 'l-pick'); })()}
+      ${tile('#peta', 'map', 'Peta gudang', 'Rak, bay, dan zona')}
+      ${tile('#riwayat', 'hist', 'Riwayat', 'Semua catatan transaksi')}
+    </div>
+    ${items.length ? `<div class="find-head"><h2>Terakhir dicari</h2><button class="link-btn" data-act="clear-recent">Hapus</button></div><div class="find-list">${items.slice(0, 5).map(locRow).join('')}</div>` : ''}
+  </div>
 </section>`;
 }
 
 // ---------------- katalog contoh etiket ----------------
 function katalogPage(slug) {
   const v = view(), c = slug && catBySlug(slug);
-  if (!c) return `<a class="back" href="#lainnya">‹ Lainnya</a><h1 class="flow-title">Contoh barang etiket</h1><p class="flow-sub">Jenis kemasan di Gudang Etiket beserta contoh barang dari data stock movement (kode &amp; nama dianonimkan). Gambar adalah ilustrasi jenis, bukan foto produk.</p>
+  if (!c) return `<a class="back" href="#beranda">‹ Menu</a><h1 class="flow-title">Contoh barang etiket</h1><p class="flow-sub">Jenis kemasan di Gudang Etiket beserta contoh barang dari data stock movement (kode &amp; nama dianonimkan). Gambar adalah ilustrasi jenis, bukan foto produk.</p>
   <div class="et-cards">${CATS.map(c => { const ex = examples(v.items, c), n = v.items.filter(i => i.cat === c.key).length; return `<a class="et-card" href="#katalog/${c.slug}"><div class="et-card-top" style="${tileBg(c)}">${thumb(c, 72)}<div><b>${esc(c.short)}</b><span>${fmt(n)} SKU</span></div></div><p>${esc(c.desc)}</p>
     <ul>${ex.map(it => `<li><span>${esc(it.n)}</span>${tag(v.slotOf[it.c], 'sm')}</li>`).join('')}</ul></a>`; }).join('')}</div>`;
   const list = v.items.filter(i => i.cat === c.key), rank = { Z1: 0, Z2: 1, Z3: 2, Z4: 3, Z0: 4 };
@@ -184,7 +191,8 @@ function itemPage(code) {
       ${it.rt ? `<span class="loc-note quiet">Daftar tempel di rak ${esc(it.rt)} · no. ${it.ro}</span>` : ''}
       ${slot ? `<div class="loc-acts"><a class="btn" href="#box/${slot}">Isi box ini</a><button class="btn" data-act="relocate" data-arg="${it.c}">Pindah box</button></div>` : `<div class="loc-acts"><button class="btn primary" data-act="relocate" data-arg="${it.c}">Tetapkan box</button></div>`}
     </div>
-    <p class="loc-nav">Stok &amp; transaksi dicatat di <b>Navision</b>.</p>
+    <div class="stock-card"><div><span class="lbl">Stok sistem</span><b>${fmt(v.stock[it.c])}</b> <small>${esc(it.u)}</small></div><div>${zoneChip(it.z)} ${classChip(it.abc, it.fsn)}</div></div>
+    <div class="item-acts"><a class="act a-out" href="#ambil/${esc(it.c)}">${svg('pick')}<span>Ambil</span></a><a class="act a-in" href="#simpan/${esc(it.c)}">${svg('put')}<span>Simpan</span></a>${slot ? `<a class="act a-count" href="#hitung/${slot}">${svg('count')}<span>Hitung</span></a>` : ''}</div>
   </div><div>${mapCard(slot, 'Rute dari pintu')}</div></div>`;
 }
 
@@ -204,25 +212,22 @@ function boxPage(slot) {
 
 function morePage() {
   const name = operator();
-  const row = (href, ic, t, s, act = '') => `<${href ? `a href="${href}"` : `button type="button" ${act}`} class="more-row"><span class="more-ic">${svg(ic)}</span><span><b>${t}</b><small>${s}</small></span><span class="find-go" aria-hidden="true">›</span></${href ? 'a' : 'button'}>`;
+  const row = (href, ic, t, sub, act = '') => `<${href ? `a href="${href}"` : `button type="button" ${act}`} class="more-row"><span class="more-ic">${svg(ic)}</span><span><b>${t}</b><small>${sub}</small></span><span class="find-go" aria-hidden="true">›</span></${href ? 'a' : 'button'}>`;
   return `<h1 class="page-h">Lainnya</h1>
-  <section class="more-sec"><h2>Pencatatan di Lokatika <small>opsional</small></h2>
-    <p class="hint">Transaksi resmi tetap di Navision. Pakai ini hanya bila perlu jejak per box (mis. uji coba, hitung siklus).</p>
-    <div class="more-list">
-      ${row('#ambil', 'pick', 'Ambil', 'Pindai barang → menuju box → catat jumlah')}
-      ${row('#simpan', 'put', 'Simpan barang masuk', 'Sistem usulkan box sesuai zona')}
-      ${row('#hitung', 'count', 'Hitung box', 'Cocokkan isi box dengan stok referensi')}
-      ${row('#riwayat', 'hist', 'Riwayat', 'Catatan dari perangkat ini / server')}
-    </div></section>
-  <section class="more-sec"><h2>Bantuan</h2><div class="more-list">
-      ${row('', 'ask', 'Tanya Lokatika', 'Asisten: "di mana …", "box kosong", dll.', 'data-act="ask"')}
+  <section class="more-sec"><div class="more-list">
+      ${row('', 'spark', 'Tanya Tika', 'Asisten gudang: lokasi, terambil, tugas', 'data-act="ask"')}
+      ${row('#riwayat', 'hist', 'Riwayat', 'Semua catatan dari iPad, HP, Backoffice')}
       ${row('', 'scan', 'Scanner Bluetooth', 'Cara pairing & tes scanner', 'data-act="scanner-help"')}
       ${row('#katalog', 'box', 'Contoh etiket', 'Jenis kemasan & contoh barang')}
-      ${row('', 'user', name ? `Petugas: ${esc(name)}` : 'Masuk petugas', name ? 'Ketuk untuk keluar atau ganti petugas' : 'Sesi berakhir — masuk lagi', 'data-act="choose-operator"')}
       ${row('hp.html', 'scan', 'Halaman HP', 'Pindai dengan kamera ponsel')}
       ${me?.role === 'admin' ? row('admin.html', 'ext', 'Backoffice', 'Denah, slotting, label QR, KPI') : ''}
+      ${row('', 'user', name ? `Petugas: ${esc(name)}` : 'Masuk petugas', name ? 'Keluar atau ganti petugas' : 'Sesi berakhir — masuk lagi', 'data-act="choose-operator"')}
     </div></section>
-  <p class="hint">${getMode() === 'server' ? 'Tersinkron dengan Backoffice dan HP — catatan langsung tampil di semua perangkat.' : 'Mode perangkat — catatan hanya tersimpan di perangkat ini.'} <button class="link-btn" data-act="about-name">Mengapa Lokatika?</button></p>`;
+  <p class="hint">${getMode() === 'server' ? 'Tersinkron dengan Backoffice dan HP.' : 'Mode perangkat — catatan hanya di perangkat ini.'} <button class="link-btn" data-act="about-name">Mengapa Lokatika?</button></p>`;
+}
+function stokPage(sub) {
+  if (sub === 'keluar') pickSt.tab = 'keluar';
+  return `<div class="page-top"><h1 class="page-h">Stok gudang</h1><p class="hint">Jumlah barang yang ada di gudang sekarang — ikut berubah setiap ambil, simpan, dan hitung.</p></div><div class="lk-wrap" id="picked">${stockView(pickSt, { me: operator() })}</div>`;
 }
 
 function relocateDialog(code) {
@@ -241,10 +246,10 @@ function relocateDialog(code) {
 function chooser(kind) {
   const title = kind === 'ambil' ? 'Ambil etiket' : 'Simpan barang masuk';
   const sub = kind === 'ambil' ? 'Pilih barang yang diminta. Pindai barcode etiket atau cari namanya.' : 'Pilih barang yang datang. Sistem menunjukkan box penyimpanannya.';
-  return `<a class="back" href="#lainnya">‹ Lainnya</a><div class="steps"><span class="on"></span><span></span><span></span></div>
+  return `<a class="back" href="#beranda">‹ Menu</a><div class="steps"><span class="on"></span><span></span><span></span></div>
   <h1 class="flow-title">${title}</h1><p class="flow-sub">${sub}</p>
   <div class="searchbox">${svg('search', 'lens')}<input id="q" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="Nama atau kode barang" value="${esc(q)}"></div>
-  <div class="verify"><button class="scan-btn" data-act="scan-item" data-arg="${kind}"><span>⌖</span> Pindai barcode barang</button></div>
+  <div class="verify"><button class="scan-btn" data-act="scan-item" data-arg="${kind}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M7 12h10"/></svg> Pindai barcode barang</button></div>
   <div id="results">${resultsHtml(search(q, 30)).replaceAll('href="#barang/', `href="#${kind}/`)}</div>`;
 }
 
@@ -268,7 +273,7 @@ function flowPage(kind, code) {
       <div class="where" style="margin-top:0"><span class="lbl">${kind === 'ambil' ? 'Menuju box' : 'Simpan ke box'}</span>${tag(slot, 'xl')}<span class="say">${sayWhere(slot)}</span></div>
       ${kind === 'simpan' && !v.slotOf[code] && !flow.alt ? '<div class="notice">Barang belum punya box. Box kosong terdekat sesuai zonanya diusulkan; box ditetapkan saat disimpan.</div>' : ''}
       ${kind === 'simpan' ? recBlock(it, slot) : ''}
-      <div class="verify"><button class="scan-btn" data-act="verify-box"><span>⌖</span> Pindai label box</button><button class="btn big quiet" data-act="skip-verify">Lanjut tanpa pindai</button></div>
+      <div class="verify"><button class="scan-btn" data-act="verify-box"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M7 12h10"/></svg> Pindai label box</button><button class="btn big quiet" data-act="skip-verify">Lanjut tanpa pindai</button></div>
       <p class="hint">Memindai label box memastikan box benar sebelum jumlah dicatat.</p></div>
     <div>${mapCard(slot)}</div></div>`;
   return steps + head + `<div class="go-card" style="max-width:720px">
@@ -291,9 +296,9 @@ function recBlock(it, slot) {
 // ---------------- hitung ----------------
 function countPage(slot) {
   const s = getState(), v = view();
-  if (!slot) return `<a class="back" href="#lainnya">‹ Lainnya</a><div class="steps"><span class="on"></span><span></span></div><h1 class="flow-title">Hitung box</h1><p class="flow-sub">Pindai label box atau ketik kodenya. Semua SKU di box akan ditampilkan.</p>
+  if (!slot) return `<a class="back" href="#beranda">‹ Menu</a><div class="steps"><span class="on"></span><span></span></div><h1 class="flow-title">Hitung box</h1><p class="flow-sub">Pindai label box atau ketik kodenya. Semua SKU di box akan ditampilkan.</p>
     <div class="go-card"><form id="slot-form" class="scan-form"><input name="slot" autocapitalize="characters" placeholder="A03-2-04" aria-label="Kode box"><button class="btn primary">Buka box</button></form>
-    <div class="verify"><button class="scan-btn" data-act="scan-box-count"><span>⌖</span> Pindai label box</button></div></div>`;
+    <div class="verify"><button class="scan-btn" data-act="scan-box-count"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M7 12h10"/></svg> Pindai label box</button></div></div>`;
   const list = contents(slot);
   return `<a class="back" href="#hitung">‹ Box lain</a><div class="steps"><span class="done"></span><span class="on"></span></div>
   <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">${tag(slot, 'lg')}<span class="say">${sayWhere(slot)}</span></div>
@@ -324,7 +329,7 @@ function boxDialog(slot) {
 function historyPage() {
   const s = getState(), me = operator();
   const rows = s.tx.slice(0, 200);
-  return `<a class="back" href="#lainnya">‹ Lainnya</a><div class="hello"><div><h1>Riwayat</h1><p>200 catatan terakhir dari semua petugas${me ? ` · milik ${esc(me)} ditandai` : ''}.</p></div></div>
+  return `<a class="back" href="#beranda">‹ Menu</a><div class="hello"><div><h1>Riwayat</h1><p>200 catatan terakhir dari semua petugas${me ? ` · milik ${esc(me)} ditandai` : ''}.</p></div></div>
   <div class="block" style="padding:6px 6px 0">${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Waktu</th><th>Kegiatan</th><th>Barang</th><th class="t-right">Jumlah</th><th>Box</th><th>Petugas</th></tr></thead><tbody>
   ${rows.map(t => { const it = itemOf(t.sku); return `<tr class="click" data-href="#barang/${t.sku}"><td>${when(t.at)}</td><td>${TX[t.type]}${t.type === 'out' && t.verified ? ' <span class="pill ok">dipindai</span>' : ''}${t.type === 'count' && t.d ? ` <span class="pill warn">selisih ${fmt(t.d)}</span>` : ''}</td><td>${esc(it?.n || t.sku)}<small>${esc(t.sku)}</small></td><td class="t-right num">${t.type === 'relocate' ? '—' : fmt(t.qty)} <small>${esc(t.unit)}</small></td><td>${tag(t.type === 'relocate' ? t.to : t.slot, 'sm')}</td><td>${t.by === me ? `<b>${esc(t.by)}</b>` : esc(t.by)}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty-state"><b>Belum ada catatan</b>Mulai dari Ambil atau Simpan.</div>'}</div>`;
 }
@@ -336,8 +341,9 @@ function render() {
   const [r, a, b] = route;
   if (!(flow && flow.kind === r && flow.sku === a)) flow = null;
   document.body.classList.toggle('on-home', r === 'beranda' || r === 'cari');
+  document.body.classList.toggle('tika-mini', !(r === 'beranda' || r === 'cari' || r === 'lainnya'));
   chrome();
-  const pages = { beranda: home, cari: home, barang: () => itemPage(a), box: () => boxPage(a), lainnya: morePage, ambil: () => a ? flowPage('ambil', a) : chooser('ambil'), simpan: () => a ? flowPage('simpan', a) : chooser('simpan'), hitung: () => countPage(a), peta: () => mapPage(a, b), riwayat: historyPage, katalog: () => katalogPage(a) };
+  const pages = { beranda: home, cari: home, barang: () => itemPage(a), box: () => boxPage(a), lainnya: morePage, ambil: () => a ? flowPage('ambil', a) : chooser('ambil'), simpan: () => a ? flowPage('simpan', a) : chooser('simpan'), hitung: () => countPage(a), peta: () => mapPage(a, b), riwayat: historyPage, katalog: () => katalogPage(a), stok: () => stokPage(a), terambil: () => stokPage('keluar') };
   $('#main').innerHTML = (pages[r] || home)();
   document.title = `${TITLES[r] || 'Cari'} · Lokatika`;
   if (flow?.kind === 'ambil' && flow.step < 4 && $('#timer')) {
@@ -349,8 +355,9 @@ function render() {
 }
 
 function bindPage() {
+  if ($('#picked')) bindStock($('#picked'), pickSt, () => { const y = window.scrollY; render(); window.scrollTo(0, y); }, c => go('barang/' + c), operator());
   const ab = $('#askbar');
-  if (ab) ab.onsubmit = e => { e.preventDefault(); const t = $('#q').value.trim(); if (t) openAsk(t); };
+  if (ab) ab.onsubmit = e => { e.preventDefault(); const t = $('#q').value.trim(); if (t) tika?.open(t); };
   const qi = $('#q');
   // Enter di kolom cari: langsung buka bila hasilnya jelas (kode box / kode barang / satu hasil).
   if (qi && ['beranda', 'cari'].includes(route[0])) qi.onkeydown = e => {
@@ -409,7 +416,7 @@ function flashScanner(code) {
 onScan(code => {
   flashScanner(code);
   if (window.__scanSink) return window.__scanSink(code);           // dialog pemindai kamera sedang terbuka
-  if (!$('#ask').hidden && document.activeElement?.closest('#ask')) return askSend(code);
+  if (document.activeElement?.closest('.tika-panel')) return;
   if ($('#dialog')?.open) closeDialog();
   const [r, a] = route;
   if ((r === 'ambil' || r === 'simpan') && flow && flow.step === 2) return handleScan(code, 'verify');
@@ -432,49 +439,11 @@ function scannerHelp() {
 }
 
 // ---------------- Tanya Lokatika ----------------
-let chat = [], aiOn = null;
-async function openAsk(text = '') {
-  const el = $('#ask'); el.hidden = false; document.body.classList.add('ask-open');
-  if (aiOn === null) aiOn = (await aiStatus()).enabled;
-  if (!el.dataset.ready) {
-    el.innerHTML = `<header><span class="ask-ic">${svg('spark')}</span><div><b>Tanya Lokatika</b><small id="ask-mode">${aiOn ? 'Asisten AI aktif' : 'Asisten lokal · bekerja tanpa internet'}</small></div><button class="icon-btn" data-act="ask-close" aria-label="Tutup">✕</button></header>
-      <div class="ask-log" id="ask-log"></div>
-      <div class="ask-chips" id="ask-sugg">${SUGGESTIONS.map(x => `<button type="button" data-act="ask-chip" data-arg="${esc(x)}">${esc(x)}</button>`).join('')}</div>
-      <form id="ask-form"><input name="t" autocomplete="off" placeholder="Tanya atau perintah… (mikrofon keyboard bisa dipakai)" aria-label="Pesan"><button class="btn primary" aria-label="Kirim">Kirim</button></form>`;
-    el.dataset.ready = 1;
-    $('#ask-form').onsubmit = e => { e.preventDefault(); const i = e.target.t; if (i.value.trim()) { askSend(i.value.trim()); i.value = ''; } };
-    if (!chat.length) pushMsg('bot', `Halo${operator() ? ' ' + esc(operator().split(' ')[0]) : ''}! Saya bisa cari lokasi, mulai ambil/simpan, cek box kosong, atau kasih tugas hari ini.`);
-  }
-  if (text) askSend(text); else setTimeout(() => $('#ask-form input')?.focus(), 80);
-}
-function closeAsk() { $('#ask').hidden = true; document.body.classList.remove('ask-open'); }
-function pushMsg(who, html, buttons = []) {
-  chat.push({ who, html });
-  const log = $('#ask-log'); if (!log) return;
-  log.insertAdjacentHTML('beforeend', `<div class="msg ${who}"><div class="bubble">${html}${buttons.length ? `<div class="msg-acts">${buttons.join('')}</div>` : ''}</div></div>`);
-  log.scrollTop = log.scrollHeight;
-}
-async function askSend(text) {
-  pushMsg('me', esc(text));
-  const ans = localAnswer(text) || { intent: 'unknown', html: 'Belum paham.' };
-  if (aiOn && shouldUseAI(ans.intent, text)) {
-    pushMsg('bot', '<span class="typing"><i></i><i></i><i></i></span>');
-    const log = $('#ask-log'), wait = log.lastElementChild;
-    try { const a = await aiAnswer(text, chat.filter(m => m.who !== 'sys').slice(-6).map(m => ({ role: m.who === 'me' ? 'user' : 'assistant', content: m.html.replace(/<[^>]+>/g, ' ') }))); wait.remove(); chat.pop();
-      pushMsg('bot', esc(a).replace(/\n/g, '<br>') + (ans.intent !== 'unknown' ? `<div class="ai-local">${ans.html}</div>` : '') + '<small class="ai-tag">Jawaban AI — cek ulang lokasi di label box.</small>', ans.buttons || []); return; }
-    catch (err) { wait.remove(); chat.pop(); pushMsg('bot', `<small class="ai-tag">AI tidak tersedia (${esc(err.message)}). Jawaban lokal:</small><br>${ans.html}`, ans.buttons || []); return; }
-  }
-  pushMsg('bot', ans.html, ans.buttons || []);
-}
-
 document.addEventListener('click', e => {
-  if (e.target.closest('#ask a[href^="#"]')) closeAsk();
   const b = e.target.closest('[data-act]'); if (!b) return;
-  if (b.dataset.act === 'ask-close') return closeAsk();
-  if (b.dataset.act === 'ask-chip') return askSend(b.dataset.arg);
   const a = b.dataset.act, arg = b.dataset.arg;
   if(a==='about-name')aboutName();
-  if (a === 'ask') { e.preventDefault(); openAsk(arg || ''); }
+  if (a === 'ask') { e.preventDefault(); tika?.open(arg || ''); }
   if (a === 'scanner-help') scannerHelp();
   if (a === 'pick-rec') { flow.alt = arg; render(); }
   if (a === 'choose-operator') accountDialog();
@@ -499,6 +468,7 @@ Promise.all([window.__session || currentSession(), boot()]).then(([s]) => {
   me = s || me; if (!me) return;
   mountAccount($('#acct'), me, { loginPage: 'masuk.html', links: [['hp.html', 'Buka halaman HP'], ...(me.role === 'admin' ? [['admin.html', 'Buka Backoffice']] : [])] });
   const p = new URLSearchParams(location.search);
+  tika = mountTika({ who: operator });
   render();
   const code = p.get('loc') || p.get('sku');
   if (code) { history.replaceState(null, '', location.pathname + location.hash); handleScan(code); }

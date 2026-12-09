@@ -6,6 +6,7 @@ import { slotsOf, parseSlot, validateLayout, defaultLayout, pad, PLAN } from './
 import { catalogStats, skuLabels, qrTarget, labelBatch } from './catalog.js';
 import { actions, CYCLE_DAYS, orderCheck, orderLists, CONDITIONS, ORDER_DEFAULT } from './advisor.js';
 import { logout, changePassword, listUsers, saveUser, removeUser, staticAccounts, staticEntry, staticFile, ROLES, MIN_PASS, validUser } from './auth.js';
+import { stockView, bindStock, newStockState, pickedView, bindPicked, stackChart, legend, donut, hbars, hourChart, daily, byType, byUser, todaySummary, inPeriod, PERIODS, TYPE_SHORT, timeAgo } from './insight.js';
 import { autoSlot, reslotHot, fillMissing, travelKpi, needsSlot, dedicated, ZONES, skuIndex, slotZone, slotByRack, rackAdvice, homeOf } from './slotting.js';
 
 const I = {
@@ -18,14 +19,15 @@ const I = {
   ipad: '<rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
 };
 I.cart = '<path d="M3 4h2.5l2.2 10.5a1.5 1.5 0 0 0 1.5 1.2h8.3a1.5 1.5 0 0 0 1.5-1.1L21 8H6.3"/><circle cx="10" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/>';
+I.out = '<path d="M12 15V3m0 0-4 4m4-4 4 4"/><path d="M4 13v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/>';
 I.bulb = '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>';
 const ico = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
-const NAV = [['ringkasan', 'kpi', 'Ringkasan KPI'], ['denah', 'map', 'Denah & slotting'], ['rekomendasi', 'bulb', 'Rekomendasi'], ['pesan', 'cart', 'Cek sebelum pesan'], ['sku', 'sku', 'SKU & ABC-FSN'], ['label', 'qr', 'Label QR'], ['transaksi', 'tx', 'Transaksi'], ['pengaturan', 'cog', 'Pengaturan & data']];
+const NAV = [['ringkasan', 'kpi', 'Ringkasan'], ['stok', 'sku', 'Stok gudang'], ['denah', 'map', 'Denah & slotting'], ['rekomendasi', 'bulb', 'Rekomendasi'], ['pesan', 'cart', 'Cek sebelum pesan'], ['sku', 'sku', 'SKU & ABC-FSN'], ['label', 'qr', 'Label QR'], ['transaksi', 'tx', 'Transaksi'], ['pengaturan', 'cog', 'Pengaturan & data']];
 // Pengelompokan visual menu; urutan route dan ID menu tetap sama.
 const NAV_GROUPS = [
-  { title: 'OVERVIEW', ids: ['ringkasan', 'denah'] },
-  { title: 'PERENCANAAN', ids: ['rekomendasi', 'pesan'] },
-  { title: 'OPERASIONAL', ids: ['sku', 'label', 'transaksi'] },
+  { title: 'PANTAU', ids: ['ringkasan', 'stok', 'transaksi'] },
+  { title: 'GUDANG', ids: ['denah', 'rekomendasi', 'pesan'] },
+  { title: 'DATA', ids: ['sku', 'label'] },
   { title: 'SISTEM', ids: ['pengaturan'] },
 ];
 const NAV_HINT = {
@@ -37,7 +39,7 @@ const NAV_HINT = {
 // Nama admin pada log & transaksi = akun yang sedang masuk.
 const adminName = () => session?.nama || session?.user || 'Admin';
 
-let route = 'ringkasan', ui = { oq: '', seg: 'F1', edit: false, page: 1, q: '', zone: '', abc: '', fsn: '', cat: '', sort: 'tor', lblRack: 'all', lblOnly: true, lblKind:'sku', lblQ:'', lblActive:'all', lblPage:1, lblSize:24, txType: '', txQ: '' }, info = null, session = null;
+let route = 'ringkasan', ui = { oq: '', seg: 'F1', edit: false, page: 1, q: '', zone: '', abc: '', fsn: '', cat: '', sort: 'tor', lblRack: 'all', lblOnly: true, lblKind:'sku', lblQ:'', lblActive:'all', lblPage:1, lblSize:24, txType: '', txQ: '', txP: '30', txN: 50, recTab: 'rak', stock: newStockState() }, info = null, session = null;
 
 // ====================== KPI ======================
 function analysis() {
@@ -139,68 +141,67 @@ async function loadPresence() {
   try { const r = await fetch('api/presence', { cache: 'no-store', credentials: 'same-origin' }); if (r.ok) { presence.list = (await r.json()).devices || []; presence.loaded = true; const el = document.getElementById('live-devices'); if (el) el.innerHTML = devicesHtml(); } } catch {}
 }
 function devicesHtml() {
-  if (getMode() !== 'server') return '<p class="hint">Mode perangkat: daftar perangkat aktif hanya tersedia saat server sinkron aktif.</p>';
+  if (getMode() !== 'server') return '<p class="hint">Tersedia saat server sinkron aktif.</p>';
   if (!presence.loaded) return '<p class="hint">Memuat perangkat…</p>';
-  if (!presence.list.length) return '<p class="hint">Belum ada perangkat lain yang aktif dalam 2 menit terakhir.</p>';
+  if (!presence.list.length) return '<p class="hint">Belum ada perangkat aktif.</p>';
   return `<ul class="live-list">${presence.list.map(d => `<li><span class="live-dev ${esc(d.dev)}">${esc(DEV[d.dev] || d.dev)}</span><b>${esc(d.nama || d.user)}</b><small>${d.role === 'admin' ? 'Admin' : 'Petugas'} · ${d.ago < 10 ? 'aktif sekarang' : `${d.ago} dtk lalu`}</small></li>`).join('')}</ul>`;
 }
 function livePanel() {
-  const tx = getState().tx.slice(0, 6);
-  const rows = tx.map(t => { const it = itemOf(t.sku); return `<li><span class="live-type t-${esc(t.type)}">${esc(TX[t.type] || t.type)}</span><b>${esc(it?.n || t.sku)}</b><small>${esc(t.by)} · ${t.slot ? esc(t.slot) + ' · ' : ''}${t.type === 'relocate' ? '→ ' + esc(t.to) : fmt(Math.abs(t.d || t.qty || 0)) + ' ' + esc(t.unit || '')} · ${new Date(t.at).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</small></li>`; }).join('');
-  return `<div class="live-grid"><section class="panel live"><header><h2><span class="live-dot" aria-hidden="true"></span>Perangkat tersambung</h2><p>Backoffice, iPad, dan HP yang memakai data yang sama.</p></header><div class="pad" id="live-devices">${devicesHtml()}</div></section>
-  <section class="panel live"><header><h2>Aktivitas terbaru</h2><p>Langsung dari iPad &amp; HP · <a href="#transaksi">lihat semua</a></p></header><div class="pad">${rows ? `<ul class="live-list">${rows}</ul>` : '<p class="hint">Belum ada transaksi. Catat ambil/simpan dari iPad atau HP, lalu lihat muncul di sini.</p>'}</div></section></div>`;
+  const tx = getState().tx.slice(0, 5);
+  const rows = tx.map(t => { const it = itemOf(t.sku); return `<li><span class="live-type t-${esc(t.type)}">${esc(TYPE_SHORT[t.type] || t.type)}</span><b>${esc(it?.n || t.sku)}</b><small>${esc(t.by)} · ${t.type === 'relocate' ? esc(t.slot) + ' → ' + esc(t.to) : `${t.slot ? esc(t.slot) + ' · ' : ''}${fmt(Math.abs(t.d || t.qty || 0))} ${esc(t.unit || '')}`} · ${timeAgo(t.at)}</small></li>`; }).join('');
+  return `<section class="panel live"><header><h2><span class="live-dot" aria-hidden="true"></span>Perangkat aktif</h2></header><div class="pad" id="live-devices">${devicesHtml()}</div></section>
+  <section class="panel live"><header><h2>Aktivitas terbaru</h2><a class="btn small" href="#transaksi">Semua</a></header><div class="pad">${rows ? `<ul class="live-list">${rows}</ul>` : '<p class="hint">Belum ada transaksi dari iPad atau HP.</p>'}</div></section>`;
+
 }
 
 function dashboard() {
-  const A = analysis(), O = ops(7), s = getState(), v = view();
-  const C=catalogStats(v.items,s.assign,v.slots);
-  const cutTxt = `${pct(A.travel.cut, 0)} lebih dekat`;
+  const A = analysis(), O = ops(7), s = getState(), v = view(), c = compareStats(), T = todaySummary();
+  const r30 = s.tx.filter(t => inPeriod(t, '30')), r = x => fmt(Math.round(x));
+  const tile = (cls, label, val, note, extra = '') => `<div class="sum-tile ${cls}"><span class="st-l">${label}</span><b class="st-v">${val}</b>${extra}<span class="st-n">${note}</span></div>`;
+  const tday = (label, n, cls, href, sub = '') => `<a class="ts-item ${cls}" ${href ? `href="${href}"` : ''}><b>${fmt(n)}</b><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</a>`;
+  const top = T.top.map(x => ({ label: x.it?.n || x.sku, sub: `${esc(x.sku)} · ${fmt(x.qty)} ${esc(x.unit || '')}`, v: x.n, sku: x.sku }));
   return `
-  <div class="dashboard-intro"><div><span class="eyebrow">GUDANG ETIKET / MUSTAKA RANI</span><h2>Seluruh SKU, dalam satu kendali.</h2><p>Jumlah master dan kesiapan label mengikuti data yang tersedia.</p></div><a class="btn primary" href="#label">Buat label QR ↗</a></div>
-  ${livePanel()}
-  <div class="kpis catalog-kpis">
-   ${kpi('Total SKU unik',fmt(C.total),`${fmt(getData().meta.movementRows)} dari stock movement + ${fmt(getData().meta.newItems)} tambahan awal. Hitungan mengikuti master saat ini.`, '',true)}
-   ${kpi('QR identitas SKU tersedia',fmt(C.labels),'Satu kode QR untuk setiap SKU, termasuk SKU tanpa box.',`<a href="#label" class="k-link">Buka seluruh label →</a>`)}
-   ${kpi('SKU aktif dalam master',fmt(C.active),`${fmt(C.total-C.active)} nonaktif. Berbeda dengan status bergerak/tidak bergerak 13 bulan.`)}
-   ${kpi('Petunjuk lokasi dari sumber',fmt(C.sourceMapped),`${pct(C.sourceMapped/C.total)} dari total master memiliki petunjuk rak. Bukan jaminan lokasi fisik terverifikasi.`)}
+  <div class="today-strip">
+    <div class="ts-h"><b>Hari ini</b><span>${new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' })}</span></div>
+    ${tday('kali ambil', T.picks, 't-out', '#stok/keluar', T.units[0] ? `${fmt(T.units[0][1])} ${esc(T.units[0][0])}` : '')}
+    ${tday('barang masuk', T.puts, 't-in', '#transaksi')}
+    ${tday('hitung box', T.counts, 't-count', '#transaksi')}
+    ${tday('SKU terambil', T.sku, '', '#stok/keluar')}
+    ${tday('petugas aktif', T.users, '', '')}
   </div>
-  <div class="data-note"><b>Dasar perhitungan</b><span>SKU ≠ jumlah stok ≠ jumlah box. ${fmt(C.total)} SKU mencakup ${C.units.length} satuan; kuantitas antar-satuan tidak dijumlahkan. Label SKU tidak menetapkan lokasi fisik.</span></div>
-  <details class="analysis-details" open><summary>Analisis ${esc(getData().meta.period)} & layout usulan <span>Angka rancangan, belum menjadi bukti efisiensi lapangan</span></summary>
+  <div class="sum-tiles">
+    ${tile('hero', 'Total SKU', fmt(A.sku), `${fmt(A.moving)} bergerak · ${fmt(A.z4)} dead stock`)}
+    ${tile('', 'Box terisi', pct(A.used / A.total, 0), `${fmt(A.used)} dari ${fmt(A.total)} box`, `<div class="meter"><i style="width:${A.used / A.total * 100}%"></i></div>`)}
+    ${tile('good', 'Jarak ambil', `−${pct(1 - c.kini.vol / c.eks.vol, 0)}`, `tertimbang ${r(c.eks.vol)} → ${r(c.kini.vol)} satuan denah`)}
+    ${tile('', 'Cakupan kode lokator', pct(A.slotted / A.need, 0), `sebelumnya ${pct(A.before / A.sku, 1)}`, `<div class="meter"><i style="width:${A.slotted / A.need * 100}%"></i></div>`)}
+  </div>
+  <div class="dash-grid">
+    <section class="panel span2"><header><h2>Transaksi 14 hari</h2><a class="btn small" href="#transaksi">Detail</a></header><div class="pad">${stackChart(daily(14))}${legend()}</div></section>
+    <section class="panel"><header><h2>Komposisi 30 hari</h2></header><div class="pad">${donut(byType(r30))}</div></section>
+    ${livePanel()}
+    <section class="panel"><header><h2>Terambil hari ini</h2><a class="btn small" href="#stok/keluar">Semua</a></header><div class="pad">${hbars(top, { fmtv: n => n + '×' })}</div></section>
+    <section class="panel"><header><h2>SKU per zona</h2></header><div class="pad">${zoneBars(A)}</div></section>
+    <section class="panel"><header><h2>Denah per zona</h2><a class="btn small" href="#denah">Buka</a></header><div class="pad mini-floor">${floorSvg({ layout: s.layout, zones: bayZones(s.assign, v.byCode), compact: true })}</div></section>
+    <section class="panel"><header><h2>Operasional 7 hari</h2></header><div class="pad"><div class="mini-kpis">
+      <div><b>${O.findAvg === null ? '—' : fmt(Math.round(O.findAvg)) + ' dtk'}</b><span>waktu temu rata-rata</span></div>
+      <div><b>${O.verified === null ? '—' : pct(O.verified, 0)}</b><span>ambil dipindai</span></div>
+      <div><b>${O.ira === null ? '—' : pct(O.ira, 0)}</b><span>akurasi hitung</span></div>
+      <div><b>${fmt(O.tx)}</b><span>transaksi</span></div></div></div></section>
+  </div>
+  <details class="analysis-details"><summary>Analisis lengkap ${esc(getData().meta.period)} <span>Pareto, ABC × FSN, indikator CLD, KPI persediaan</span></summary>
   <div class="kpis">
-    ${kpi('Estimasi jarak ambil', `${fmt(Math.round(A.travel.avg))}<small>satuan denah</small>`, `Rata-rata pintu → box untuk ${A.travel.n} SKU yang keluar dalam 13 bulan. Penyimpanan acak: ${fmt(Math.round(A.travel.random))}.`, `<span class="k-delta good">▼ ${cutTxt}</span><div class="compare"><span class="bar-c"><i style="width:${(A.travel.avg / A.travel.random * 100).toFixed(1)}%"></i></span></div>`, true)}
-    ${kpi('Cakupan lokator usulan', pct(A.slotted / A.need, 1), `${fmt(A.slotted)} dari ${fmt(A.need)} SKU yang perlu box sudah punya kode lokator. Sebelumnya hanya ${fmt(A.before)} SKU punya petunjuk rak (${pct(A.before / A.sku)}).`, `<div class="meter"><i style="width:${A.slotted / A.need * 100}%"></i></div>`)}
-    ${kpi('Konsentrasi Pareto', pct(A.aShare, 0), `Pengeluaran PCS 13 bulan berasal dari ${A.aCount} SKU kelas A (${pct(A.aCount / A.pcsCount)} SKU PCS).`)}
-    ${kpi('Dead stock (D)', pct(A.z4 / A.sku, 1), `${fmt(A.z4)} SKU tidak keluar sama sekali 13 bulan, masih bersaldo → Zona 4 tinjauan.`)}
+    ${kpi('Konsentrasi Pareto', pct(A.aShare, 0), `dari ${A.aCount} SKU kelas A`)}
+    ${kpi('Dead stock (D)', pct(A.z4 / A.sku, 1), `${fmt(A.z4)} SKU tidak keluar 13 bulan`)}
+    ${kpi('Perputaran stok (PCS)', `${fmt(A.tor.toFixed(2))}<small>×/thn</small>`, 'keluar ÷ rata-rata stok')}
+    ${kpi('Days of inventory', `${fmt(Math.round(A.doi))}<small>hari</small>`, 'saldo ÷ laju keluar harian')}
   </div>
-  <div class="kpis" style="margin-top:14px">
-    ${kpi('Perputaran stok (PCS)', `${fmt(A.tor.toFixed(2))}<small>× / tahun</small>`, `Keluar ${fmt(A.outP)} PCS ÷ rata-rata stok ${fmt(Math.round(A.avgP))} PCS.`)}
-    ${kpi('Days of inventory', `${fmt(Math.round(A.doi))}<small>hari</small>`, 'Saldo akhir PCS ÷ laju keluar harian 13 bulan. Tinggi karena stok dead stock besar.')}
-    ${kpi('Utilisasi box', pct(A.used / A.total, 0), `${fmt(A.used)} dari ${fmt(A.total)} box terisi. ${fmt(A.dedBoxes)} box khusus Z1–Z2, rata-rata ${fmt(A.z3PerBox.toFixed(1))} SKU per box Z3.`, `<div class="meter"><i style="width:${A.used / A.total * 100}%"></i></div>`)}
-    ${kpi('SKU aktif keluar', fmt(A.moving), `dari ${fmt(A.sku)} SKU (${pct(A.moving / A.sku)}). Z1 ${A.z1} · Z2 ${A.z2} · Z3 ${A.z3}.`)}
+  <div class="grid g-wide" style="margin-top:16px">
+    <section class="panel"><header><h2>Kurva Pareto pengeluaran</h2></header><div class="pad">${paretoChart()}</div></section>
+    <section class="panel"><header><h2>Matriks ABC × FSN</h2></header><div class="pad">${matrix()}</div></section>
   </div>
-
-  </details>${cldSection()}<div class="section-title">Operasional dari iPad <span>7 hari terakhir · ${getMode() === 'server' ? 'data bersama server' : 'data browser ini'}</span></div>
-  <div class="kpis">
-    ${kpi('Durasi tugas pengambilan', O.findAvg === null ? '—' : `${fmt(Math.round(O.findAvg))}<small>detik</small>`, O.findAvg === null ? 'Muncul setelah operator mencatat pengambilan di iPad.' : `Dari buka tugas sampai jumlah dicatat. Median ${fmt(Math.round(O.findMed))} dtk.`)}
-    ${kpi('Pengambilan terverifikasi', O.verified === null ? '—' : pct(O.verified, 0), O.verified === null ? 'Persentase pengambilan yang memindai label box.' : `${O.picks} pengambilan; sisanya tanpa pindai label box.`)}
-    ${kpi('Kecocokan catatan hitung', O.ira === null ? '—' : pct(O.ira, 0), O.ira === null ? 'Muncul setelah ada hitung fisik per box.' : `${O.counts} hitung fisik, toleransi ${s.settings.tolerance || 0}%.`)}
-    ${kpi('Aktivitas', fmt(O.tx), `${O.picks} ambil · ${O.puts} masuk · ${O.moves} pindah box · ${O.adj} koreksi · ${O.ops} petugas.`)}
-  </div>
-
-  <div class="grid g-wide" style="margin-top:18px">
-    <section class="panel"><header><h2>Kurva Pareto pengeluaran</h2><p>${fmt(A.pcsCount)} SKU PCS, hanya yang keluar ditampilkan. Garis putus: batas 80% (A) dan 95% (B).</p></header><div class="pad">${paretoChart()}</div></section>
-    <section class="panel"><header><h2>Matriks ABC × FSN</h2><p>Dasar penetapan zona class-based storage.</p></header><div class="pad">${matrix()}</div></section>
-  </div>
-  <div class="grid g-wide" style="margin-top:18px">
-    <section class="panel"><header><h2>Transaksi per hari</h2><p>14 hari terakhir dari aplikasi iPad.</p></header><div class="pad">${activityChart()}</div></section>
-    <section class="panel"><header><h2>Jumlah SKU per zona</h2><p>ABC kuantitas per satuan + FSN(D) dari TOR tahunan, data 13 bulan.</p></header><div class="pad">${zoneBars(A)}
-      <div class="legend" style="margin-top:16px">${floorLegend()}</div></div></section>
-  </div>
-  <div class="grid g2" style="margin-top:18px">
-    <section class="panel"><header><h2>Denah per zona</h2><a class="btn small" href="#denah">Buka editor</a></header><div class="pad" style="max-width:380px;margin:auto">${floorSvg({ layout: s.layout, zones: bayZones(s.assign, v.byCode), compact: true })}</div></section>
-    <section class="panel"><header><h2>Catatan perubahan</h2><p>Perubahan denah, box, dan slotting.</p></header><div class="pad"><ul class="log">${s.log.slice(0, 9).map(l => `<li>${esc(l.what)}<small>${when(l.at)} · ${esc(l.by)}</small></li>`).join('')}</ul></div></section>
-  </div>
-  <p class="hint" style="margin-top:20px">Jarak memakai satuan koordinat denah (rute siku pintu → lorong → bay, + penalti tingkat), bukan meter. KPI analisis berasal dari workbook ${esc(getData().meta.source)} (periode ${esc(getData().meta.period)}); KPI operasional dari transaksi Lokatika.</p>`;
+  ${cldSection()}
+  <p class="hint" style="margin-top:14px">Sumber: ${esc(getData().meta.source)} (${esc(getData().meta.period)}). Jarak dalam satuan koordinat denah.</p>
+  </details>`;
 }
 const floorLegend = () => `<span><i style="background:var(--z1)"></i>Z1</span><span><i style="background:var(--z2)"></i>Z2</span><span><i style="background:var(--z3)"></i>Z3</span><span><i style="background:var(--z4)"></i>Z4 tinjauan</span><span><i style="background:var(--z0);box-shadow:inset 0 0 0 1px var(--line)"></i>kosong</span><span><i class="leak-sw"></i>rawan bocor</span><span><i style="background:var(--tag)"></i>pintu / terpilih</span>`;
 
@@ -217,14 +218,13 @@ function layoutPage() {
     ${missing ? `<button class="btn" data-act="fill">Tempatkan ${missing} SKU tanpa box</button>` : ''}
     <button class="btn primary" data-act="reslot" data-arg="all">Terapkan layout usulan</button><button class="btn" data-act="reslot">Slotting ulang Z1–Z2</button>
   </div>
-  <div class="statline" style="margin:-4px 0 16px"><span>Box total <b>${fmt(v.slots.length)}</b></span><span>Terisi <b>${fmt(Object.values(s.assign).filter(l => l.length).length)}</b></span><span>Estimasi jarak ambil <b>${fmt(Math.round(T.avg))}</b> (acak ${fmt(Math.round(T.random))}, <b>${pct(T.cut, 0)}</b> lebih dekat)</span><span>SKU tanpa box <b>${missing}</b></span></div>
-  ${layoutCompare()}
+  ${layoutCompare(v, s, missing)}
   <div class="editor">
     <div class="floor-wrap panel"><div class="pad" style="padding-top:16px">${floorSvg({ layout: s.layout, zones: bayZones(s.assign, v.byCode), selected: seg.id, editable: ui.edit })}
       <div class="legend" style="margin-top:10px">${floorLegend()}</div>
-      <p class="hint">${ui.edit ? 'Seret rak atau lingkaran pintu untuk menyesuaikan denah. Jarak & rute dihitung ulang otomatis.' : 'Klik rak untuk membuka box-nya. Aktifkan “Geser rak” untuk mengubah posisi.'}</p></div></div>
+      <p class="hint">${ui.edit ? 'Seret rak atau pintu untuk mengubah denah.' : 'Klik rak untuk melihat box-nya.'}</p></div></div>
     <div class="grid" style="gap:18px">
-      <section class="panel"><header><h2>Rak ${esc(seg.rack)} · segmen ${esc(seg.id)}</h2><p>${segUsed} dari ${segSlots} box terisi. Kode box: ${esc(seg.rack)}[bay]-[tingkat]-[box], mis. ${tag(`${seg.rack}${pad(seg.from)}-1-01`, 'sm')}</p></header>
+      <section class="panel"><header><h2>Rak ${esc(seg.rack)} · segmen ${esc(seg.id)}</h2><p>${segUsed}/${segSlots} box terisi · contoh ${tag(`${seg.rack}${pad(seg.from)}-1-01`, 'sm')}</p></header>
         <form id="seg-form" class="pad"><div class="seg-form">
           <label class="field">Huruf rak<input name="rack" value="${esc(seg.rack)}" maxlength="1" required pattern="[A-Za-z]"></label>
           <label class="field">Bay dari<input name="from" type="number" min="1" max="99" value="${seg.from}" required></label>
@@ -235,8 +235,8 @@ function layoutPage() {
           <label class="field">Posisi Y<input name="y" type="number" value="${Math.round(seg.y)}"></label>
           <label class="field">Panjang<input name="h" type="number" min="40" value="${Math.round(seg.h)}"></label>
           <label class="check-field"><input type="checkbox" name="leak" ${seg.leak ? 'checked' : ''}> Rawan bocor / atap / lembap</label>
-        </div><p class="hint" style="margin:8px 0 0">Segmen rawan bocor dipakai paling akhir oleh slotting; barang di sana muncul di Rekomendasi untuk dipindah.</p><div class="form-foot"><button type="button" class="btn danger" data-act="del-seg">Hapus segmen</button><button class="btn primary">Simpan segmen</button></div></form></section>
-      <section class="panel"><header><h2>Box di rak ini</h2><p>Seret box ke posisi lain untuk menukar isinya — kode lokator mengikuti posisi baru. Klik box untuk melihat & mengatur SKU.</p></header>
+        </div><div class="form-foot"><button type="button" class="btn danger" data-act="del-seg">Hapus segmen</button><button class="btn primary">Simpan segmen</button></div></form></section>
+      <section class="panel"><header><h2>Box di rak ini</h2><p>Seret untuk menukar isi · klik untuk detail</p></header>
         <div class="pad">${elevation(seg, { assign: s.assign, byCode: v.byCode, stock: v.stock, draggable: true })}</div></section>
     </div>
   </div>`;
@@ -409,16 +409,27 @@ function labelPage(){const s=getState(),v=view(),list=labelRows(),batch=labelBat
 async function exportAllLabels(){const rows=labelRows(),base=baseUrl();if(!rows.length)return;const btn=$('[data-act="label-all"]');if(btn)btn.disabled=true;try{const css=await(await fetch('css/labels-export.css')).text();const image=await(await fetch('assets/logo-gudang.svg')).blob();const logo=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(image);});let cards=[];for(let n=0;n<rows.length;n++){cards.push(labelCard(rows[n],base).replace('src="assets/logo-gudang.svg"',`src="${logo}"`));if(n%50===0){if(btn)btn.textContent=`Menyiapkan ${n+1}/${rows.length}…`;await new Promise(r=>setTimeout(r,0));}}const html=`<!doctype html><html lang="id"><meta charset="utf-8"><title>Label Lokatika (${rows.length})</title><style>${css}</style><div class="no-print"><h1>${rows.length} label Lokatika</h1><p>Dibuat ${esc(new Date().toLocaleString('id-ID'))}. QR mengikuti alamat ${esc(base)}. Lokator masih usulan. Cetak A4, skala 100%.</p><button onclick="window.print()">Cetak / Simpan PDF</button></div><main class="labels">${cards.join('')}</main></html>`;download(`Lokatika-${ui.lblKind}-${rows.length}-label.html`,html,'text/html;charset=utf-8');toast(`${rows.length} label berhasil diunduh.`);}finally{if(btn){btn.disabled=false;btn.textContent='Unduh semua label (HTML)';}}}
 
 // ====================== Transaksi ======================
-function txRows() { const q = ui.txQ.trim().toUpperCase(); return getState().tx.filter(t => (!ui.txType || t.type === ui.txType) && (!q || `${t.sku} ${itemOf(t.sku)?.n || ''} ${t.by} ${t.slot} ${t.to} ${t.ref}`.toUpperCase().includes(q))); }
+function txRows() { const q = ui.txQ.trim().toUpperCase(); return getState().tx.filter(t => inPeriod(t, ui.txP) && (!ui.txType || t.type === ui.txType) && (!q || `${t.sku} ${itemOf(t.sku)?.n || ''} ${t.by} ${t.slot} ${t.to} ${t.ref}`.toUpperCase().includes(q))); }
 function txPage() {
-  const rows = txRows();
-  return `<div class="filters"><input class="input search" id="tx-q" type="search" placeholder="Cari barang, petugas, box, dokumen…" value="${esc(ui.txQ)}">
-    <select class="input" data-f="txType"><option value="">Semua kegiatan</option>${Object.entries(TX).map(([k, t]) => `<option value="${k}" ${ui.txType === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
-    <button class="btn" data-act="tx-csv">Ekspor CSV</button><button class="btn" data-act="adjust">Koreksi stok</button></div>
-  <section class="panel"><div class="table-wrap"><table><thead><tr><th>Waktu</th><th>Kegiatan</th><th>Barang</th><th class="t-right">Jumlah</th><th class="t-right">Δ stok</th><th>Box</th><th>Petugas</th><th>Catatan</th></tr></thead><tbody>
-  ${rows.slice(0, 500).map(t => { const it = itemOf(t.sku); return `<tr><td>${when(t.at)}</td><td>${TX[t.type]}${t.type === 'out' ? (t.verified ? ' <span class="pill ok">dipindai</span>' : ' <span class="pill">manual</span>') : ''}${t.cond && t.cond !== 'ok' ? ` <span class="pill bad">${esc(CONDITIONS[t.cond] || t.cond)}</span>` : ''}${t.dur ? `<small>waktu temu ${Math.round(t.dur / 1000)} dtk</small>` : ''}</td><td>${esc(it?.n || t.sku)}<small>${esc(t.sku)}</small></td><td class="t-right num">${t.type === 'relocate' ? '—' : fmt(t.qty)} <small>${esc(t.unit)}</small></td><td class="t-right num">${t.d ? (t.d > 0 ? '+' : '') + fmt(t.d) : '—'}</td><td>${t.type === 'relocate' ? `${tag(t.slot, 'sm')} → ${tag(t.to, 'sm')}` : tag(t.slot, 'sm')}</td><td>${esc(t.by)}</td><td>${esc(t.ref || t.note || '')}${t.type === 'count' ? `<small>sistem ${fmt(t.sys)} · hitung ${fmt(t.counted)}</small>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="8"><div class="empty-state"><b>Belum ada transaksi</b>Transaksi dari iPad akan muncul di sini.</div></td></tr>'}
-  </tbody></table></div><div class="pager"><span>${fmt(rows.length)} transaksi${rows.length > 500 ? ' · 500 terbaru ditampilkan, ekspor untuk semua' : ''}</span></div></section>`;
+  const rows = txRows(), per = getState().tx.filter(t => inPeriod(t, ui.txP)), types = byType(per), users = byUser(per);
+  const days = ui.txP === 'hari' ? null : daily(ui.txP === '7' ? 7 : 30);
+  const chips = `<div class="lk-chips">${PERIODS.map(([k, t]) => `<button type="button" class="${ui.txP === k ? 'on' : ''}" data-txp="${k}">${t}</button>`).join('')}</div>`;
+  return `<div class="tx-top">${chips}<div class="tx-actions"><button class="btn small" data-act="tx-csv">Ekspor CSV</button><button class="btn small" data-act="adjust">Koreksi stok</button></div></div>
+  <div class="tx-kpis">${types.map(x => `<button type="button" class="tx-kpi s-b-${x.k} ${ui.txType === x.k ? 'on' : ''}" data-txt="${x.k}"><b>${fmt(x.n)}</b><span>${TYPE_SHORT[x.k]}</span></button>`).join('')}<div class="tx-kpi total"><b>${fmt(per.length)}</b><span>Total</span></div></div>
+  <div class="dash-grid">
+    <section class="panel span2"><header><h2>${days ? `Per hari · ${days.length} hari` : 'Per jam · hari ini'}</h2></header><div class="pad">${days ? stackChart(days) : hourChart(per)}${days ? legend() : ''}</div></section>
+    <section class="panel"><header><h2>Komposisi</h2></header><div class="pad">${donut(types)}</div></section>
+    <section class="panel span2"><header><h2>Per petugas</h2></header><div class="pad">${hbars(users.slice(0, 8).map(u => ({ label: u.by, v: u.n })), { cls: 's-in', fmtv: n => fmt(n) + ' trx' })}</div></section>
+    <section class="panel"><header><h2>Jam sibuk</h2></header><div class="pad">${hourChart(per, { h: 170 })}</div></section>
+  </div>
+  <section class="panel" style="margin-top:18px"><header><h2>Daftar transaksi</h2><div class="filters" style="margin:0"><input class="input search" id="tx-q" type="search" placeholder="Cari barang, petugas, box…" value="${esc(ui.txQ)}">
+    <select class="input" data-f="txType"><option value="">Semua kegiatan</option>${Object.entries(TX).map(([k, t]) => `<option value="${k}" ${ui.txType === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div></header>
+  <div class="table-wrap"><table><thead><tr><th>Waktu</th><th>Kegiatan</th><th>Barang</th><th class="t-right">Jumlah</th><th class="t-right">Δ stok</th><th>Box</th><th>Petugas</th><th>Catatan</th></tr></thead><tbody>
+  ${rows.slice(0, ui.txN).map(t => { const it = itemOf(t.sku); return `<tr><td>${when(t.at)}</td><td><span class="live-type t-${esc(t.type)}">${TYPE_SHORT[t.type]}</span>${t.type === 'out' ? (t.verified ? ' <span class="pill ok">dipindai</span>' : '') : ''}${t.cond && t.cond !== 'ok' ? ` <span class="pill bad">${esc(CONDITIONS[t.cond] || t.cond)}</span>` : ''}${t.dur ? `<small>temu ${Math.round(t.dur / 1000)} dtk</small>` : ''}</td><td>${esc(it?.n || t.sku)}<small>${esc(t.sku)}</small></td><td class="t-right num">${t.type === 'relocate' ? '—' : fmt(t.qty)} <small>${esc(t.unit)}</small></td><td class="t-right num">${t.d ? (t.d > 0 ? '+' : '') + fmt(t.d) : '—'}</td><td>${t.type === 'relocate' ? `${tag(t.slot, 'sm')} → ${tag(t.to, 'sm')}` : tag(t.slot, 'sm')}</td><td>${esc(t.by)}</td><td>${esc(t.ref || t.note || '')}${t.type === 'count' ? `<small>sistem ${fmt(t.sys)} · hitung ${fmt(t.counted)}</small>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="8"><div class="empty-state"><b>Belum ada transaksi</b>Transaksi dari iPad dan HP muncul di sini.</div></td></tr>'}
+  </tbody></table></div><div class="pager"><span>${fmt(Math.min(rows.length, ui.txN))} dari ${fmt(rows.length)} transaksi</span>${rows.length > ui.txN ? '<button class="btn small" data-txmore="1">Tampilkan 50 lagi</button>' : ''}</div></section>`;
 }
+function stockPage() { return `<div class="lk-wrap">${stockView(ui.stock, { exportBtn: true })}</div>`; }
+
 function adjustDialog() {
   const d = openDialog('Koreksi stok', `<form id="adj"><div class="form-grid"><label class="field">Kode barang<input name="sku" required inputmode="numeric"></label><label class="field">Arah<select name="dir"><option value="plus">Tambah</option><option value="minus">Kurangi</option></select></label><label class="field">Jumlah<input name="qty" type="number" step="any" min="0" required></label></div><label class="field" style="margin-top:14px">Alasan (wajib)<textarea name="note" required maxlength="200"></textarea></label><div class="form-foot"><button class="btn primary">Simpan koreksi</button></div></form>`);
   $('#adj', d).onsubmit = async e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); try { await record({ type: 'adjust', sku: f.sku.trim(), qty: +f.qty, dir: f.dir, note: f.note, by: adminName() }); closeDialog(); toast('Koreksi tercatat.'); render(); } catch (err) { toast(err.message, true); } };
@@ -538,23 +549,23 @@ const POLICIES = [
   ['5S & label', 'Setiap box berlabel QR kuning menghadap lorong; lorong bebas barang; Rak H dan label ambigu dikonfirmasi sebelum dipakai.'],
 ];
 function recPage() {
-  const s = getState(), v = view(), a = actions(s, v), lastCount = {};
-  for (const t of s.tx) if (t.type === 'count' && !lastCount[t.sku]) lastCount[t.sku] = t.at;
-  const sec = (title, sub, n, body, act = '') => `<section class="panel rec-sec"><header><h2>${title} <span class="pill ${n ? 'warn' : 'ok'}">${n ? fmt(n) : 'beres'}</span></h2>${act}<p>${sub}</p></header><div class="pad">${body}</div></section>`;
-  const table = (head, rows) => rows.length ? `<div class="table-wrap"><table><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '<p class="hint">Tidak ada yang perlu dikerjakan.</p>';
-  return `<div class="dashboard-intro"><div><h2>Rekomendasi penyimpanan</h2><p>Saran otomatis dari aturan Teknik Industri di bawah. Semua saran perlu dicek fisik sebelum dikerjakan.</p></div><button class="btn" data-act="rec-csv">Unduh semua saran (CSV)</button></div>
-  <div class="policy-grid">${POLICIES.map(([t, d]) => `<div class="policy"><b>${t}</b><p>${d}</p></div>`).join('')}</div>
-  ${rackSection(s, v)}
-  <div class="grid" style="margin-top:18px">
-  ${sec('Dekatkan barang cepat ke pintu', 'SKU Z1–Z2 yang box idealnya ≥15% lebih dekat dari box sekarang.', a.relocate.length, table(['Barang', 'Zona', 'Box sekarang', 'Box saran', 'Lebih dekat'], a.relocate.slice(0, 20).map(r => `<tr class="click" data-sku="${r.it.c}"><td><b>${esc(r.it.n)}</b><small>${esc(r.it.c)} · TOR ${fmt(r.it.tor)}</small></td><td>${zoneChip(r.it.z)}</td><td>${tag(r.from, 'sm')}</td><td>${tag(r.to, 'sm')}</td><td class="num">${pct(r.gain, 0)}</td></tr>`)), a.relocate.length ? '<button class="btn small primary" data-act="reslot">Tinjau & terapkan</button>' : '')}
-  ${sec('Jadwal hitung siklus (ABC)', `Box berisi barang aktif yang belum dihitung dalam ${CYCLE_DAYS.A}/${CYCLE_DAYS.B}/${CYCLE_DAYS.C} hari (A/B/C). Urut kelas lalu jarak.`, a.countDue.length, table(['Box', 'Kelas', 'SKU', 'Terakhir dihitung'], a.countDue.slice(0, 20).map(r => `<tr><td>${tag(r.slot, 'sm')}</td><td>${r.cls}</td><td>${r.list.map(x => esc(x.it.n)).slice(0, 2).join('<br>')}${r.list.length > 2 ? `<small>+${r.list.length - 2} lainnya</small>` : ''}</td><td>${r.list[0].last ? when(new Date(r.list[0].last).toISOString()) : 'Belum pernah'}</td></tr>`)) + (a.countDue.length > 20 ? `<p class="hint">${fmt(a.countDue.length - 20)} box lainnya ada di CSV.</p>` : ''))}
-  ${sec('Stok menipis', 'Cakupan = stok sistem ÷ laju keluar harian 13 bulan. Di bawah 7 hari → laporkan ke PPIC/pembelian.', a.lowStock.length, table(['Barang', 'Stok sistem', 'Keluar 13 bln', 'Cakupan'], a.lowStock.slice(0, 20).map(r => `<tr class="click" data-sku="${r.it.c}"><td><b>${esc(r.it.n)}</b><small>${esc(r.it.c)}</small></td><td class="num">${fmt(r.stock)} ${esc(r.it.u)}</td><td class="num">${fmt(r.it.x)}</td><td>${r.stock <= 0 ? '<span class="pill bad">Habis</span>' : `${fmt(Math.round(r.cover))} hari`}</td></tr>`)))}
-  ${sec('Barang belum punya box', 'Barang yang perlu box tetapi belum ditempatkan.', a.unslotted.length, table(['Barang', 'Zona'], a.unslotted.slice(0, 20).map(i => `<tr class="click" data-sku="${i.c}"><td><b>${esc(i.n)}</b><small>${esc(i.c)}</small></td><td>${zoneChip(i.z)}</td></tr>`)), a.unslotted.length ? '<button class="btn small primary" data-act="fill">Tempatkan otomatis</button>' : '')}
-  ${sec('Box cadangan terlalu padat', `Box berisi lebih dari ${a.perBox + 1} SKU — rawan salah ambil.`, a.crowded.length, table(['Box', 'Jumlah SKU'], a.crowded.map(r => `<tr><td>${tag(r.slot, 'sm')}</td><td class="num">${r.n}</td></tr>`)))}
-  ${sec('Kondisi barang (hitung terakhir)', 'Barang yang dilaporkan berdebu, basah, atau rusak saat hitung fisik (loop R3). Bersihkan, pindah ke box kering, atau laporkan ke QC.', a.damaged.length, table(['Barang', 'Kondisi', 'Box', 'Dilaporkan'], a.damaged.slice(0, 20).map(r => `<tr class="click" data-sku="${r.it.c}"><td><b>${esc(r.it.n)}</b><small>${esc(r.it.c)}</small></td><td><span class="pill ${r.t.cond === 'rusak' || r.t.cond === 'basah' ? 'bad' : 'warn'}">${esc(CONDITIONS[r.t.cond] || r.t.cond)}</span></td><td>${tag(r.slot, 'sm')}</td><td>${when(r.t.at)} · ${esc(r.t.by)}</td></tr>`)))}
-  ${sec('Barang di segmen rawan bocor', 'Segmen ditandai rawan bocor di Denah. Pindahkan isinya ke box kering, terutama kertas/etiket.', a.wet.length, table(['Barang', 'Zona', 'Box'], a.wet.slice(0, 20).map(r => `<tr class="click" data-sku="${r.it.c}"><td><b>${esc(r.it.n)}</b><small>${esc(r.it.c)}</small></td><td>${zoneChip(r.it.z)}</td><td>${tag(r.slot, 'sm')}</td></tr>`)), a.wet.length ? '<button class="btn small primary" data-act="reslot" data-arg="all">Tinjau layout usulan</button>' : '')}
-  ${sec('Tinjau dead stock terbesar', 'Tidak keluar sama sekali selama 13 bulan tetapi stoknya besar. Bahas dengan PPIC: masih dipakai, ganti desain, atau dikurangi. Bukan perintah buang.', a.review.length, table(['Barang', 'Stok', 'Kelas'], a.review.map(i => `<tr class="click" data-sku="${i.c}"><td><b>${esc(i.n)}</b><small>${esc(i.c)}</small></td><td class="num">${fmt(v.stock[i.c])} ${esc(i.u)}</td><td>${classChip(i.abc, i.fsn)}</td></tr>`)))}
-  </div>`;
+  const s = getState(), v = view(), a = actions(s, v), rak = rackRows(s, v).filter(r => r.kind !== 'tetap');
+  const table = (head, rows, more = 0) => rows.length ? `<div class="table-wrap"><table><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>${more > 0 ? `<p class="hint">+${fmt(more)} lainnya di CSV.</p>` : ''}` : '<div class="rec-done">✓ Tidak ada yang perlu dikerjakan.</div>';
+  const N = 15, item = it => `<td><b>${esc(it.n)}</b><small>${esc(it.c)}</small></td>`;
+  const TABS = [
+    ['rak', 'Ikuti daftar rak', rak.length, 'Sesuaikan box dengan daftar tempel rak A–H.', () => (s.rakApplied ? '' : `<div class="rak-banner"><b>Data rak A–H belum diterapkan.</b><button class="btn small primary" data-act="reslot" data-arg="rak">Tinjau "Ikuti data rak"</button></div>`) + table(['Rak', 'Barang', 'Zona', 'Box', 'Saran'], rak.slice(0, N).map(r => `<tr class="click" data-sku="${r.it.c}"><td>${r.home.rack}${r.home.src === 'tempel' ? ' · ' + r.home.order : ''}</td>${item(r.it)}<td>${zoneChip(r.zone)}</td><td>${tag(r.cur, 'sm')}</td><td><span class="pill ${RAK_KIND[r.kind][0]}">${RAK_KIND[r.kind][1]}</span>${r.to ? ' ' + tag(r.to, 'sm') : ''}</td></tr>`), rak.length - N), '<button class="btn small" data-act="rak-csv">CSV rak</button>'],
+    ['dekat', 'Dekatkan ke pintu', a.relocate.length, 'Barang Z1–Z2 yang punya box ≥15% lebih dekat.', () => table(['Barang', 'Zona', 'Sekarang', 'Saran', 'Hemat'], a.relocate.slice(0, N).map(r => `<tr class="click" data-sku="${r.it.c}">${item(r.it)}<td>${zoneChip(r.it.z)}</td><td>${tag(r.from, 'sm')}</td><td>${tag(r.to, 'sm')}</td><td class="num">${pct(r.gain, 0)}</td></tr>`), a.relocate.length - N), a.relocate.length ? '<button class="btn small primary" data-act="reslot">Terapkan</button>' : ''],
+    ['hitung', 'Jadwal hitung', a.countDue.length, `Siklus ABC: A ${CYCLE_DAYS.A} hari, B ${CYCLE_DAYS.B} hari, C ${CYCLE_DAYS.C} hari.`, () => table(['Box', 'Kelas', 'Isi', 'Terakhir'], a.countDue.slice(0, N).map(r => `<tr><td>${tag(r.slot, 'sm')}</td><td>${r.cls}</td><td>${r.list.map(x => esc(x.it.n)).slice(0, 2).join('<br>')}${r.list.length > 2 ? `<small>+${r.list.length - 2}</small>` : ''}</td><td>${r.list[0].last ? when(new Date(r.list[0].last).toISOString()) : 'Belum pernah'}</td></tr>`), a.countDue.length - N)],
+    ['tipis', 'Stok menipis', a.lowStock.length, 'Cakupan stok di bawah 7 hari — laporkan ke PPIC.', () => table(['Barang', 'Stok', 'Cakupan'], a.lowStock.slice(0, N).map(r => `<tr class="click" data-sku="${r.it.c}">${item(r.it)}<td class="num">${fmt(r.stock)} ${esc(r.it.u)}</td><td>${r.stock <= 0 ? '<span class="pill bad">Habis</span>' : `${fmt(Math.round(r.cover))} hari`}</td></tr>`), a.lowStock.length - N)],
+    ['tanpa', 'Belum punya box', a.unslotted.length, 'Barang yang perlu box tetapi belum ditempatkan.', () => table(['Barang', 'Zona'], a.unslotted.slice(0, N).map(i => `<tr class="click" data-sku="${i.c}">${item(i)}<td>${zoneChip(i.z)}</td></tr>`), a.unslotted.length - N), a.unslotted.length ? '<button class="btn small primary" data-act="fill">Tempatkan otomatis</button>' : ''],
+    ['padat', 'Box terlalu padat', a.crowded.length, `Lebih dari ${a.perBox + 1} SKU per box — rawan salah ambil.`, () => table(['Box', 'SKU'], a.crowded.slice(0, N).map(r => `<tr><td>${tag(r.slot, 'sm')}</td><td class="num">${r.n}</td></tr>`), a.crowded.length - N)],
+    ['kondisi', 'Kondisi & bocor', a.damaged.length + a.wet.length, 'Barang rusak/basah/berdebu dan barang di segmen rawan bocor.', () => table(['Barang', 'Masalah', 'Box'], [...a.damaged.slice(0, N).map(r => `<tr class="click" data-sku="${r.it.c}">${item(r.it)}<td><span class="pill ${r.t.cond === 'rusak' || r.t.cond === 'basah' ? 'bad' : 'warn'}">${esc(CONDITIONS[r.t.cond] || r.t.cond)}</span></td><td>${tag(r.slot, 'sm')}</td></tr>`), ...a.wet.slice(0, N).map(r => `<tr class="click" data-sku="${r.it.c}">${item(r.it)}<td><span class="pill warn">Rawan bocor</span></td><td>${tag(r.slot, 'sm')}</td></tr>`)])],
+    ['dead', 'Dead stock besar', a.review.length, 'Tidak keluar 13 bulan, stok besar — bahas dengan PPIC.', () => table(['Barang', 'Stok', 'Kelas'], a.review.slice(0, N).map(i => `<tr class="click" data-sku="${i.c}">${item(i)}<td class="num">${fmt(v.stock[i.c])} ${esc(i.u)}</td><td>${classChip(i.abc, i.fsn)}</td></tr>`), a.review.length - N)],
+  ];
+  const cur = TABS.find(t => t[0] === ui.recTab) || TABS[0];
+  return `<div class="rec-top"><div class="rec-cards">${TABS.map(([k, t, n]) => `<button type="button" class="rec-card ${k === cur[0] ? 'on' : ''} ${n ? 'todo' : 'done'}" data-rtab="${k}"><b>${n ? fmt(n) : '✓'}</b><span>${t}</span></button>`).join('')}</div></div>
+  <section class="panel rec-panel"><header><div><h2>${cur[1]}</h2><p>${cur[3]}</p></div><div class="rec-acts">${cur[5] || ''}<button class="btn small" data-act="rec-csv">Unduh semua (CSV)</button></div></header><div class="pad">${cur[4]()}</div></section>
+  <details class="analysis-details"><summary>Aturan penempatan <span>${POLICIES.length} prinsip yang dipakai</span></summary><div class="policy-grid">${POLICIES.map(([t, d]) => `<div class="policy"><b>${t}</b><p>${d}</p></div>`).join('')}</div></details>`;
 }
 
 // Data rak tempel (foto daftar di rak A–H) vs master & slotting
@@ -612,16 +623,13 @@ function compareStats() {
     known: mov.filter(i => homeOf(i)).length, n: mov.length,
   };
 }
-function layoutCompare() {
-  const c = compareStats(), r = x => fmt(Math.round(x)), cut = (a, b) => pct(1 - a / b, 0);
-  const row = (t, x, note = '') => `<tr><td>${t}${note ? `<small>${note}</small>` : ''}</td><td class="t-right num">${r(x.per)}</td><td class="t-right num">${r(x.vol)}</td></tr>`;
-  return `<section class="panel compare-panel"><header><h2>Layout usulan vs eksisting</h2><p>Jarak pintu → box rata-rata untuk ${fmt(c.n)} SKU yang keluar dalam 13 bulan. “Tertimbang” = dibobot porsi pengeluaran (barang yang sering/banyak keluar lebih berpengaruh).</p></header>
-  <div class="pad"><div class="table-wrap"><table><thead><tr><th>Skenario</th><th class="t-right">Per SKU</th><th class="t-right">Tertimbang</th></tr></thead><tbody>
-  ${row('Acak', c.acak, 'Tanpa aturan penempatan')}
-  ${row('Eksisting', c.eks, `Rak dari daftar/Excel; hanya ${fmt(c.known)} dari ${fmt(c.n)} SKU aktif punya rak tercatat`)}
-  ${row('Usulan class-based', c.usulan, `Lebih dekat ${cut(c.usulan.vol, c.eks.vol)} (tertimbang) dibanding eksisting`)}
-  ${row('Penempatan di sistem sekarang', c.kini)}
-  </tbody></table></div><p class="hint">Satuan koordinat denah, bukan meter. Ukur skala denah (mis. panjang satu bay) untuk konversi ke meter.</p></div></section>`;
+function layoutCompare(v, s, missing) {
+  const c = compareStats(), r = x => fmt(Math.round(x)), used = Object.values(s.assign).filter(l => l.length).length;
+  const cell = (t, x, cls = '', note = '') => `<div class="cmp ${cls}"><span>${t}</span><b>${r(x.vol)}</b>${note ? `<small>${note}</small>` : ''}</div>`;
+  return `<div class="cmp-strip">
+    <div class="cmp box"><span>Box terisi</span><b>${fmt(used)}<small>/${fmt(v.slots.length)}</small></b>${missing ? `<small class="bad">${missing} SKU tanpa box</small>` : '<small>semua SKU punya box</small>'}</div>
+    ${cell('Acak', c.acak)}${cell('Eksisting', c.eks)}${cell('Usulan', c.usulan, 'good', '−' + pct(1 - c.usulan.vol / c.eks.vol, 0))}${cell('Sistem sekarang', c.kini, 'now')}
+    <span class="cmp-note" title="Jarak pintu → box rata-rata, dibobot porsi pengeluaran ${fmt(c.n)} SKU aktif. Satuan koordinat denah.">jarak ambil tertimbang ⓘ</span></div>`;
 }
 
 // ====================== Cek sebelum pesan (R1) ======================
@@ -654,7 +662,7 @@ function cldSection() {
   const pcsStock = v.items.filter(i => i.u === 'PCS'), deadP = pcsStock.filter(i => i.z === 'Z4').reduce((t, i) => t + Math.max(0, v.stock[i.c]), 0), allP = pcsStock.reduce((t, i) => t + Math.max(0, v.stock[i.c]), 0);
   const need = v.items.filter(needsSlot), coded = need.filter(i => v.slotOf[i.c]).length;
   const card = (loop, cls, t, val, note) => `<div class="cld-card ${cls}"><span class="loop">${loop}</span><b>${val}</b><span class="t">${t}</span><small>${note}</small></div>`;
-  return `<div class="section-title">Indikator loop CLD <span>Setiap loop di diagram sebab-akibat punya angka pantau · 30 hari terakhir untuk data iPad</span></div>
+  return `<div class="section-title">Indikator loop CLD <span>30 hari terakhir</span></div>
   <div class="cld-grid">
     ${card('B2', 'bal', 'Cakupan kode lokator', pct(coded / need.length, 0), `${fmt(coded)} dari ${fmt(need.length)} SKU perlu box sudah punya kode.`)}
     ${card('R4', 'rein', 'Jarak ambil lebih dekat', pct(1 - c.kini.vol / c.eks.vol, 0), 'Tertimbang pengeluaran, sistem sekarang vs eksisting.')}
@@ -670,6 +678,7 @@ function cldSection() {
 // ====================== render ======================
 function render() {
   route = (location.hash.slice(1) || 'ringkasan').split('/')[0];
+  if (route === 'terambil' || location.hash === '#stok/keluar') { if (route === 'terambil') { history.replaceState(null, '', '#stok/keluar'); route = 'stok'; } ui.stock.tab = 'keluar'; }
   const page = NAV.find(n => n[0] === route) || NAV[0];
   $('#nav').innerHTML = NAV_GROUPS.map(g => `<div class="nav-group"><div class="nav-group-title">${g.title}</div>${g.ids.map(id => { const [h, ic, t] = NAV.find(n => n[0] === id); const active = h === page[0]; return `<a href="#${h}" class="${active ? 'on' : ''}" ${active ? 'aria-current="page"' : ''}>${ico(ic)}<span>${t}</span></a>`; }).join('')}</div>`).join('') + `<div class="nav-group nav-other"><div class="nav-group-title">AKSES LAIN</div><a href="./" target="_blank" rel="noopener">${ico('ipad')}<span>Aplikasi iPad</span><span class="nav-external" aria-hidden="true">↗</span></a><a href="hp.html" target="_blank" rel="noopener">${ico('ipad')}<span>Halaman HP</span><span class="nav-external" aria-hidden="true">↗</span></a></div>`;
   const online = getMode() === 'server';
@@ -677,15 +686,21 @@ function render() {
   $('#side-foot').innerHTML = `<div class="side-status ${online ? '' : 'off'}"><span class="side-status-dot"></span><span>${online ? 'Tersinkron dengan iPad & HP' : 'Mode perangkat lokal'}</span></div><div class="side-revision">${online ? 'Perubahan tampil di semua perangkat.' : 'Data tersimpan di browser ini.'} <span>Revisi ${getState().rev}</span></div>` + (session ? `<div class="side-profile"><span class="side-avatar">${esc(adminLabel.trim().slice(0, 1).toUpperCase())}</span><span class="side-person"><b>${esc(adminLabel)}</b><small>Administrator</small></span><button type="button" class="side-logout" data-act="logout" aria-label="Keluar dari akun" title="Keluar dari akun"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg></button></div>` : '');
   $('#title').textContent = page[2];
   $('#crumb').textContent = page[2];
-  $('#bar-right').innerHTML = route === 'ringkasan' ? `<span class="pill">Analisis ${esc(getData().meta.period)}</span>` : route === 'denah' ? '<button class="btn small" data-act="export-lokator">Unduh kode lokator</button>' : '';
+  $('#bar-right').innerHTML = route === 'ringkasan' ? '<a class="btn small" href="#label">Label QR</a>' : route === 'denah' ? '<button class="btn small" data-act="export-lokator">Unduh kode lokator</button>' : '';
   document.title = `${page[2]} · Lokatika Kendali`;
-  const pages = { ringkasan: dashboard, rekomendasi: recPage, pesan: orderPage, denah: layoutPage, sku: skuPage, label: labelPage, transaksi: txPage, pengaturan: settingsPage };
+  const pages = { stok: stockPage, ringkasan: dashboard, rekomendasi: recPage, pesan: orderPage, denah: layoutPage, sku: skuPage, label: labelPage, transaksi: txPage, pengaturan: settingsPage };
   $('#main').innerHTML = pages[page[0]]();
   bind();
 }
 
 function bind() {
   if (route === 'denah') bindLayout();
+  if (route === 'stok') bindStock($('#main'), ui.stock, render, sku => skuDialog(sku));
+  $$('[data-txp]').forEach(b => b.onclick = () => { ui.txP = b.dataset.txp; ui.txN = 50; render(); });
+  $$('[data-txmore]').forEach(b => b.onclick = () => { ui.txN += 50; render(); });
+  $$('[data-txt]').forEach(b => b.onclick = () => { ui.txType = ui.txType === b.dataset.txt ? '' : b.dataset.txt; render(); });
+  $$('[data-rtab]').forEach(b => b.onclick = () => { ui.recTab = b.dataset.rtab; render(); });
+  $$('.lk-hbar[data-sku]').forEach(b => b.onclick = () => skuDialog(b.dataset.sku));
   $$('tr[data-sku]').forEach(tr => tr.onclick = () => skuDialog(tr.dataset.sku));
   $$('[data-f]').forEach(s => s.onchange = () => { ui[s.dataset.f] = s.value; ui.page = 1; if(s.dataset.f.startsWith('lbl'))ui.lblPage=1; render(); });
   const sq = $('#sku-q'); if (sq) sq.oninput = debounce(() => { ui.q = sq.value; ui.page = 1; const pos = sq.selectionStart; render(); const n = $('#sku-q'); n.focus(); n.setSelectionRange(pos, pos); }, 180);

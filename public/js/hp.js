@@ -7,16 +7,19 @@ import { recommendSlots, orderCheck, CONDITIONS } from './advisor.js';
 import { onScan } from './hid.js';
 import { catOf, thumb, tileBg } from './etiket.js';
 import { currentSession, login, logout } from './auth.js';
+import { mountTika } from './tika.js';
+import { stockView, bindStock, newStockState } from './insight.js';
 
 let me = null;   // akun petugas yang sedang masuk
 const operator = () => (me && me.exp > Date.now() ? me.nama || me.user : '');
+let pickSt = newStockState();
 let mode = 'cari', flow = null, controls = null, last = { code: '', at: 0 }, recent = [];
 
 // ---------------- kamera ----------------
 const secure = () => window.isSecureContext && navigator.mediaDevices?.getUserMedia && window.ZXingBrowser;
 function camMsg(t) { $('#cam-msg').textContent = t || ''; }
 async function startCam() {
-  if (!secure()) { camMsg('Kamera langsung butuh HTTPS. Buka alamat https:// dari server, atau pakai tombol 📷 Foto kode.'); return; }
+  if (!secure()) { camMsg('Kamera langsung butuh HTTPS. Buka alamat https:// dari server, atau pakai tombol kamera di samping kolom kode.'); return; }
   $('#start').hidden = true; $('#cam').classList.add('live'); camMsg('Arahkan ke QR / barcode');
   try {
     const reader = new ZXingBrowser.BrowserMultiFormatReader();
@@ -24,7 +27,7 @@ async function startCam() {
     $('#stop').hidden = false;
     if (controls.switchTorch) { $('#torch').hidden = false; let on = false; $('#torch').onclick = () => { on = !on; controls.switchTorch(on).catch(() => {}); }; }
   } catch (err) {
-    stopCam(); camMsg(err.name === 'NotAllowedError' ? 'Izin kamera ditolak. Izinkan kamera di pengaturan browser, atau pakai 📷.' : 'Kamera tidak dapat dibuka. Pakai 📷 Foto kode.');
+    stopCam(); camMsg(err.name === 'NotAllowedError' ? 'Izin kamera ditolak. Izinkan kamera di pengaturan browser, atau pakai tombol foto kode.' : 'Kamera tidak dapat dibuka. Pakai tombol foto kode.');
   }
 }
 function stopCam() { try { controls?.stop(); } catch {} controls = null; $('#cam').classList.remove('live'); $('#start').hidden = false; $('#stop').hidden = true; $('#torch').hidden = true; }
@@ -59,8 +62,14 @@ function onCode(raw, via) {
 }
 
 function setStep(t) { $('#step').innerHTML = t || ''; }
+function renderPicked() {
+  const el = $('#res'); el.innerHTML = `<div class="lk-wrap hp-picked-wrap">${stockView(pickSt, { me: operator(), compact: true })}</div>`;
+  bindStock(el, pickSt, renderPicked, c => { setMode('cari'); showItem(c); }, operator());
+}
 function setMode(m) {
   mode = m; flow = null; $$('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  document.body.classList.toggle('hp-picked', m === 'stok');
+  if (m === 'stok') { stopCam(); setStep(''); renderPicked(); return; }
   setStep({ cari: 'Pindai <b>barang</b> atau <b>label box</b> untuk melihat lokasi & stok.', ambil: 'Langkah 1 · Pindai <b>barang</b> yang mau diambil (atau label box-nya).', simpan: 'Langkah 1 · Pindai <b>barang</b> yang datang.', hitung: 'Pindai <b>label box</b> yang mau dihitung.' }[m]);
   $('#res').innerHTML = '';
 }
@@ -218,8 +227,9 @@ async function main() {
     finally { URL.revokeObjectURL(url); e.target.value = ''; }
   };
   onScan(code => { last.code = ''; onCode(code, 'scanner'); });
-  onChange(() => { if (flow && flow.step !== 'done') return; });
-  if (!secure()) camMsg('Kamera langsung butuh HTTPS. Pakai 📷 untuk memotret kode.');
+  onChange(() => { if (mode === 'stok') renderPicked(); });
+  mountTika({ who: operator, onLink: h => { const [r, a] = h.slice(1).split('/').map(decodeURIComponent); if (r === 'terambil' || r === 'stok') { pickSt.tab = (r === 'terambil' || a === 'keluar') ? 'keluar' : 'stok'; return setMode('stok'); } if (r === 'barang' && a) { setMode('cari'); return showItem(a); } if (r === 'box' && a) { setMode('cari'); return showBox(a); } if ((r === 'ambil' || r === 'simpan') && a) { setMode(r); return beginFlow(a); } if (r === 'ambil' || r === 'simpan' || r === 'hitung') { setMode(r); if (r === 'hitung' && a) showCount(a); } } });
+  if (!secure()) camMsg('Kamera langsung butuh HTTPS. Pakai tombol foto untuk memotret kode.');
   const q = new URLSearchParams(location.search), pre = q.get('sku') || q.get('loc');
   if (pre) onCode(pre, 'tautan');
 }

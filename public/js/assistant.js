@@ -1,4 +1,4 @@
-// Tanya Lokatika — asisten operator.
+// Tika — asisten gudang Lokatika (persona asisten operator).
 // Mode lokal (selalu ada, offline): memahami perintah bahasa Indonesia sehari-hari dan menjawab dari data Lokatika.
 // Mode AI (opsional): bila server diberi ANTHROPIC_API_KEY, pertanyaan bebas diteruskan ke Claude
 // beserta konteks data yang relevan. Jawaban AI tidak mengubah stok; semua tindakan tetap lewat tombol.
@@ -6,6 +6,9 @@ import { view, getState, search, resolveCode, itemOf, contents } from './store.j
 import { slotsOf, parseSlot } from './layout.js';
 import { actions } from './advisor.js';
 import { esc, fmt, tag, zoneChip } from './ui.js';
+import { todaySummary, picks, aggregate, unitTotals, stockSummary } from './insight.js';
+
+export const TIKA = { name: 'Tika', role: 'asisten gudang Lokatika', intro: 'Saya dapat membantu mencari lokasi etiket, mengecek stok gudang, memulai ambil atau simpan, melihat barang keluar, mencari box kosong, dan menyusun tugas hari ini.' };
 
 const HELP = [
   { k: /scan|pindai|scanner|bluetooth|qr|barcode/, t: 'Memakai scanner Bluetooth', a: 'Pasangkan scanner di Pengaturan iPad → Bluetooth (mode keyboard/HID). Setelah tersambung, cukup pindai kapan saja — tidak perlu menekan tombol atau mengetuk kolom. Lokatika menyesuaikan dengan langkah yang sedang dibuka: di Ambil/Simpan langkah 2 memverifikasi box, di halaman lain membuka barang atau box. Ikon scanner di kanan atas berkedip hijau saat kode terbaca.' },
@@ -46,8 +49,26 @@ export function localAnswer(text) {
     return { intent: 'box', html: `Box ${tag(code.id, 'sm')} ada di rak <b>${p.rack}</b>, bay <b>${p.bay}</b>, tingkat <b>${p.level}</b>, box ke-<b>${p.box}</b>. ${list.length ? `Isinya ${list.length} SKU:` : 'Box ini kosong.'}${list.map(it => itemCard(it)).join('')}`, buttons: [btn('Hitung box ini', `#hitung/${code.id}`)] };
   }
   if (code.kind === 'item' && !/\s/.test(raw)) { const it = itemOf(code.id); return { intent: 'item', html: itemCard(it), buttons: [btn('Ambil', `#ambil/${it.c}`, true), btn('Simpan', `#simpan/${it.c}`)] }; }
+  // 1b) Tentang Tika
+  if (/siapa (kamu|anda|namamu)|kamu siapa|nama(mu| kamu)|tika itu/.test(t)) return { intent: 'about', html: `Saya <b>${TIKA.name}</b> (dari Loka<b>tika</b>), ${TIKA.role}. ${TIKA.intro}` };
+  if (/terima ?kasih|makasih|thanks|thx/.test(t)) return { intent: 'thanks', html: 'Sama-sama. Silakan panggil Tika kapan saja.' };
+  // 1c) Barang terambil / transaksi
+  if (/(terambil|diambil|keluar|pengambilan|picking)/.test(t) && /(hari ini|tadi|sekarang|minggu|7 hari|kemarin|apa saja|yang sudah|sudah)/.test(t) || /^(terambil|stok terambil|yang terambil)/.test(t)) {
+    const p = /minggu|7 hari/.test(t) ? '7' : 'hari', rows = picks(p), agg = aggregate(rows), u = unitTotals(rows);
+    if (!rows.length) return { intent: 'picked', html: `Belum ada barang terambil ${p === 'hari' ? 'hari ini' : '7 hari terakhir'}.`, buttons: [btn('Mulai ambil', '#ambil', true)] };
+    return { intent: 'picked', html: `${p === 'hari' ? 'Hari ini' : '7 hari terakhir'}: <b>${rows.length}×</b> pengambilan, <b>${agg.length} SKU</b>${u.length ? `, total ${u.slice(0, 2).map(([k, q]) => `${fmt(q)} ${esc(k)}`).join(' + ')}` : ''}. Paling sering:${agg.slice(0, 4).map(r => itemCard(r.it || itemOf(r.sku), `<small>diambil ${r.n}× · ${fmt(r.qty)} ${esc(r.unit || '')}</small>`)).join('')}`, buttons: [btn('Lihat semua', '#stok/keluar', true)] };
+  }
+  if (/transaksi|aktivitas|rekap/.test(t) && /hari ini|tadi|sekarang/.test(t)) {
+    const T = todaySummary();
+    return { intent: 'today', html: `Rekap hari ini: <b>${T.picks}</b> ambil, <b>${T.puts}</b> masuk, <b>${T.counts}</b> hitung box, oleh ${T.users} petugas.`, buttons: [btn('Stok gudang', '#stok', true)] };
+  }
+  // 1d) Stok gudang keseluruhan
+  if (/stok (gudang|keseluruhan|total|semua)|total stok|isi gudang|barang (yang )?ada di gudang|jumlah barang/.test(t)) {
+    const S = stockSummary();
+    return { intent: 'stockall', html: `Di gudang sekarang ada <b>${fmt(S.ada)} SKU</b> yang punya stok (dari ${fmt(S.total)} SKU): ${S.units.slice(0, 3).map(([u, q]) => `<b>${fmt(q)}</b> ${esc(u)}`).join(', ')}. <b>${fmt(S.tipis)}</b> SKU menipis dan <b>${fmt(S.habis)}</b> SKU habis.`, buttons: [btn('Buka stok gudang', '#stok', true)] };
+  }
   // 2) Sapaan
-  if (/^(halo|hai|hi|hallo|pagi|siang|sore|malam|assalam)/.test(t)) return { intent: 'hello', html: 'Halo! Saya bisa bantu cari lokasi etiket, mulai ambil/simpan, cek box kosong, atau kasih daftar tugas hari ini. Coba ketik <i>"di mana etiket contoh 0001"</i> atau <i>"ambil 500 etiket contoh 0002"</i>.' };
+  if (/^(halo|hai|hi|hallo|pagi|siang|sore|malam|assalam)/.test(t)) return { intent: 'hello', html: `Halo, saya ${TIKA.name}. Coba ketik <i>"di mana etiket contoh 0001"</i>, <i>"ambil 500 SKU-0002"</i>, atau <i>"yang terambil hari ini"</i>.` };
   // 3) Ambil / simpan dengan jumlah
   let m = t.match(/^(ambil|ambilkan|keluarkan|keluar|pakai|picking)\s+(.+)/);
   const m2 = t.match(/^(simpan|masukkan|masuk|terima|taruh|putaway)\s+(.+)/);
@@ -92,7 +113,7 @@ export function localAnswer(text) {
   const term = cleanTerm(m ? m[2] : t);
   const list = term.length >= 2 ? findOne(term).list.slice(0, 5) : [];
   if (list.length) return { intent: 'where', html: `${m ? 'Ketemu' : 'Mungkin maksudmu'}:${list.map(it => itemCard(it)).join('')}`, buttons: [btn('Ambil yang pertama', `#ambil/${list[0].c}`, true)] };
-  return { intent: 'unknown', html: 'Belum paham maksudnya. Coba: <i>"di mana …"</i>, <i>"ambil 500 …"</i>, <i>"box kosong"</i>, <i>"tugas hari ini"</i>, atau <i>"cara pakai scanner"</i>.' };
+  return { intent: 'unknown', html: 'Tika belum paham maksudnya. Coba: <i>"di mana …"</i>, <i>"ambil 500 …"</i>, <i>"yang terambil hari ini"</i>, <i>"box kosong"</i>, atau <i>"tugas hari ini"</i>.' };
 }
 
 // ---------- AI (opsional, lewat server) ----------
@@ -109,6 +130,7 @@ function contextFor(question) {
   return [
     'Data gudang (hanya pakai data ini, jangan mengarang):',
     hits.length ? 'Barang terkait:\n' + hits.join('\n') : 'Barang terkait: tidak ditemukan untuk kata kunci pertanyaan.',
+    (() => { const T = todaySummary(); return `Hari ini: ${T.picks} pengambilan (${T.sku} SKU), ${T.puts} barang masuk, ${T.counts} hitung box. Paling sering diambil: ${T.top.map(x => `${x.it?.n || x.sku} ${x.n}x`).join(', ') || '-'}.`; })(),
     `Ringkasan: ${v.items.length} SKU, ${a.countDue.length} box jatuh tempo hitung, ${a.lowStock.length} barang stok menipis, ${a.relocate.length} barang cepat bisa didekatkan ke pintu.`,
     'Panduan singkat:\n' + HELP.map(h => `- ${h.t}: ${h.a}`).join('\n'),
   ].join('\n\n');
@@ -122,4 +144,4 @@ export async function aiAnswer(question, history = []) {
 }
 
 export const shouldUseAI = (intent, text) => intent === 'unknown' || /kenapa|mengapa|jelaskan|apa bedanya|sebaiknya|saran(kan)?|bagaimana kalau|gimana kalau/.test(word(text));
-export const SUGGESTIONS = ['Di mana etiket contoh 0001?', 'Ambil 500 SKU-0001', 'Box kosong dekat pintu', 'Tugas hari ini', 'Stok yang menipis', 'Cara pakai scanner'];
+export const SUGGESTIONS = ['Di mana SKU-0273?', 'Stok gudang sekarang', 'Yang terambil hari ini', 'Box kosong dekat pintu', 'Tugas hari ini', 'Stok yang menipis'];

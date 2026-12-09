@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 
 export const config = { path: '/api/*' };
 
-const VERSION = '4.0';
+const VERSION = '5.0';
 const COOKIE = 'lok_sess';
 const HOURS = { admin: 8, petugas: 12 };
 const MIN_PASS = { admin: 8, petugas: 6 };
@@ -99,6 +99,34 @@ function cookie(token, maxAgeSec, req) {
 }
 async function body(req) { try { return await req.json(); } catch { return {}; } }
 
+// ---------- Tika (AI opsional) ----------
+// Aktif bila environment variable ANTHROPIC_API_KEY diisi di Netlify. Tanpa itu, Tika menjawab dari data lokal di browser.
+async function askAI(req) {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) return json(503, { error: 'AI belum diaktifkan di server.' });
+  if (!(await readSession(req))) return json(401, { error: 'Sesi berakhir. Masuk lagi.' });
+  const { question = '', context = '', history = [] } = await body(req);
+  const q = String(question).slice(0, 800).trim();
+  if (!q) return json(400, { error: 'Pertanyaan kosong.' });
+  const msgs = [];
+  for (const h of (Array.isArray(history) ? history : []).slice(-6)) {
+    const role = h.role === 'assistant' ? 'assistant' : 'user', content = String(h.content || '').slice(0, 1200).trim();
+    if (!content) continue;
+    if (msgs.length && msgs[msgs.length - 1].role === role) msgs[msgs.length - 1].content += '\n' + content; else msgs.push({ role, content });
+  }
+  while (msgs.length && msgs[0].role !== 'user') msgs.shift();
+  if (msgs.length && msgs[msgs.length - 1].role === 'user') msgs.pop();
+  msgs.push({ role: 'user', content: `${String(context).slice(0, 6000)}\n\nPertanyaan petugas: ${q}` });
+  const system = 'Kamu adalah Tika, asisten gudang aplikasi Lokatika (WMS Gudang Etiket). Jawab dalam bahasa Indonesia yang ramah, singkat (maks. 5 kalimat), dan praktis untuk petugas gudang. Gunakan HANYA data yang diberikan; jika data tidak ada, katakan tidak tahu dan sarankan cek di aplikasi. Jangan mengarang lokasi box atau angka stok. Kamu tidak bisa mengubah stok; semua pencatatan lewat tombol di aplikasi.';
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: process.env.LOKATIKA_AI_MODEL || 'claude-haiku-5-5', max_tokens: 500, system, messages: msgs }) });
+    const j = await r.json();
+    if (!r.ok) return json(502, { error: j?.error?.message || 'AI tidak menjawab.' });
+    return json(200, { answer: (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n').trim() });
+  } catch (e) { return json(502, { error: 'AI tidak dapat dihubungi.' }); }
+}
+
 // ---------- handler ----------
 export default async (req) => {
   const url = new URL(req.url);
@@ -106,7 +134,8 @@ export default async (req) => {
   const m = req.method;
   try {
     if (route === 'info' && m === 'GET') return json(200, { app: 'Lokatika', version: VERSION, mode: 'netlify', sync: true });
-    if (route === 'ai') return json(200, { enabled: false, reason: 'Asisten AI tidak aktif di hosting Netlify.' });
+    if (route === 'ai' && m === 'GET') return json(200, { enabled: !!process.env.ANTHROPIC_API_KEY, name: 'Tika' });
+    if (route === 'ai' && m === 'POST') return askAI(req);
 
     if (route === 'login' && m === 'POST') {
       const { user: raw, pass } = await body(req);
