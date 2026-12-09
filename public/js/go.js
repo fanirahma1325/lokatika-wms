@@ -9,7 +9,7 @@ import { CATS, thumb, tileBg, examples, catBySlug, catOf } from './etiket.js';
 import { recommendSlots, CONDITIONS } from './advisor.js';
 import { currentSession, login, logout, ROLES } from './auth.js';
 import { mountTika } from './tika.js';
-import { stockView, bindStock, newStockState, stockSummary, todaySummary } from './insight.js';
+import { stockView, bindStock, newStockState, stockSummary, todaySummary, periodControls, bindPeriod, exportButtons, exportTx, inPeriod, periodLabel } from './insight.js';
 
 const ICON = {
   home: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>',
@@ -33,7 +33,7 @@ const svg = (k, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidde
 const NAV = [['beranda', 'search', 'Cari'], ['ambil', 'pick', 'Ambil'], ['simpan', 'put', 'Simpan'], ['hitung', 'count', 'Hitung'], ['stok', 'box', 'Stok'], ['peta', 'map', 'Peta'], ['lainnya', 'more', 'Lainnya']];
 const TITLES = { beranda: 'Cari', barang: 'Lokasi', box: 'Box', peta: 'Peta', lainnya: 'Lainnya', ambil: 'Ambil', simpan: 'Simpan', hitung: 'Hitung', riwayat: 'Riwayat', katalog: 'Contoh etiket', stok: 'Stok gudang', terambil: 'Stok gudang' };
 const NAV_OF = { barang: 'beranda', box: 'beranda', cari: 'beranda', riwayat: 'lainnya', katalog: 'lainnya' };
-let route = [], q = '', flow = null, tick = null, pickSt = newStockState(), tika = null;
+let route = [], q = '', flow = null, tick = null, pickSt = newStockState(), histSt = { p: '7', from: '', to: '', type: '' }, tika = null;
 let me = null;
 const operator = () => (me && me.exp > Date.now() ? me.nama || me.user : '');
 const who = () => ({ by: operator(), user: me?.user });
@@ -328,8 +328,9 @@ function boxDialog(slot) {
 // ---------------- riwayat ----------------
 function historyPage() {
   const s = getState(), me = operator();
-  const rows = s.tx.slice(0, 200);
-  return `<a class="back" href="#beranda">‹ Menu</a><div class="hello"><div><h1>Riwayat</h1><p>200 catatan terakhir dari semua petugas${me ? ` · milik ${esc(me)} ditandai` : ''}.</p></div></div>
+  const all = s.tx.filter(t => inPeriod(t, histSt) && (!histSt.type || t.type === histSt.type)), rows = all.slice(0, 300);
+  return `<a class="back" href="#beranda">‹ Menu</a><div class="hello"><div><h1>Riwayat</h1><p>${fmt(all.length)} catatan · ${esc(periodLabel(histSt))}${all.length > 300 ? ' · 300 terbaru ditampilkan, file berisi semua' : ''}${me ? ` · milik ${esc(me)} ditandai` : ''}.</p></div></div>
+  <div id="hist-ctl">${periodControls(histSt, 'h', `<div class="lk-period-r"><select class="lk-sel" data-htype aria-label="Jenis kegiatan"><option value="">Semua kegiatan</option>${Object.entries(TX).map(([k, t]) => `<option value="${k}" ${histSt.type === k ? 'selected' : ''}>${t}</option>`).join('')}</select>${exportButtons('h')}</div>`)}</div>
   <div class="block" style="padding:6px 6px 0">${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Waktu</th><th>Kegiatan</th><th>Barang</th><th class="t-right">Jumlah</th><th>Box</th><th>Petugas</th></tr></thead><tbody>
   ${rows.map(t => { const it = itemOf(t.sku); return `<tr class="click" data-href="#barang/${t.sku}"><td>${when(t.at)}</td><td>${TX[t.type]}${t.type === 'out' && t.verified ? ' <span class="pill ok">dipindai</span>' : ''}${t.type === 'count' && t.d ? ` <span class="pill warn">selisih ${fmt(t.d)}</span>` : ''}</td><td>${esc(it?.n || t.sku)}<small>${esc(t.sku)}</small></td><td class="t-right num">${t.type === 'relocate' ? '—' : fmt(t.qty)} <small>${esc(t.unit)}</small></td><td>${tag(t.type === 'relocate' ? t.to : t.slot, 'sm')}</td><td>${t.by === me ? `<b>${esc(t.by)}</b>` : esc(t.by)}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty-state"><b>Belum ada catatan</b>Mulai dari Ambil atau Simpan.</div>'}</div>`;
 }
@@ -355,6 +356,12 @@ function render() {
 }
 
 function bindPage() {
+  const hc = $('#hist-ctl');
+  if (hc) {
+    bindPeriod(hc, 'h', histSt, render);
+    const sel = hc.querySelector('[data-htype]'); if (sel) sel.onchange = () => { histSt.type = sel.value; render(); };
+    hc.querySelectorAll('[data-hexp]').forEach(b => b.onclick = () => { const r = getState().tx.filter(t => inPeriod(t, histSt) && (!histSt.type || t.type === histSt.type)); if (!r.length) return toast('Tidak ada catatan pada periode ini.'); exportTx(r, histSt, b.dataset.hexp); toast(`${fmt(r.length)} catatan disimpan.`); });
+  }
   if ($('#picked')) bindStock($('#picked'), pickSt, () => { const y = window.scrollY; render(); window.scrollTo(0, y); }, c => go('barang/' + c), operator());
   const ab = $('#askbar');
   if (ab) ab.onsubmit = e => { e.preventDefault(); const t = $('#q').value.trim(); if (t) tika?.open(t); };

@@ -6,7 +6,7 @@ import { slotsOf, parseSlot, validateLayout, defaultLayout, pad, PLAN } from './
 import { catalogStats, skuLabels, qrTarget, labelBatch } from './catalog.js';
 import { actions, CYCLE_DAYS, orderCheck, orderLists, CONDITIONS, ORDER_DEFAULT } from './advisor.js';
 import { logout, changePassword, listUsers, saveUser, removeUser, staticAccounts, staticEntry, staticFile, ROLES, MIN_PASS, validUser } from './auth.js';
-import { stockView, bindStock, newStockState, pickedView, bindPicked, stackChart, legend, donut, hbars, hourChart, daily, byType, byUser, todaySummary, inPeriod, PERIODS, TYPE_SHORT, timeAgo } from './insight.js';
+import { stockView, bindStock, newStockState, pickedView, bindPicked, stackChart, legend, donut, hbars, hourChart, daily, byType, byUser, todaySummary, inPeriod, PERIODS, TYPE_SHORT, timeAgo, periodControls, bindPeriod, exportButtons, exportTx, seriesFor, periodLabel } from './insight.js';
 import { autoSlot, reslotHot, fillMissing, travelKpi, needsSlot, dedicated, ZONES, skuIndex, slotZone, slotByRack, rackAdvice, homeOf } from './slotting.js';
 
 const I = {
@@ -39,7 +39,7 @@ const NAV_HINT = {
 // Nama admin pada log & transaksi = akun yang sedang masuk.
 const adminName = () => session?.nama || session?.user || 'Admin';
 
-let route = 'ringkasan', ui = { oq: '', seg: 'F1', edit: false, page: 1, q: '', zone: '', abc: '', fsn: '', cat: '', sort: 'tor', lblRack: 'all', lblOnly: true, lblKind:'sku', lblQ:'', lblActive:'all', lblPage:1, lblSize:24, txType: '', txQ: '', txP: '30', txN: 50, recTab: 'rak', stock: newStockState() }, info = null, session = null;
+let route = 'ringkasan', ui = { oq: '', seg: 'F1', edit: false, page: 1, q: '', zone: '', abc: '', fsn: '', cat: '', sort: 'tor', lblRack: 'all', lblOnly: true, lblKind:'sku', lblQ:'', lblActive:'all', lblPage:1, lblSize:24, txType: '', txQ: '', txPer: { p: '30', from: '', to: '' }, txN: 50, recTab: 'rak', stock: newStockState() }, info = null, session = null;
 
 // ====================== KPI ======================
 function analysis() {
@@ -409,15 +409,15 @@ function labelPage(){const s=getState(),v=view(),list=labelRows(),batch=labelBat
 async function exportAllLabels(){const rows=labelRows(),base=baseUrl();if(!rows.length)return;const btn=$('[data-act="label-all"]');if(btn)btn.disabled=true;try{const css=await(await fetch('css/labels-export.css')).text();const image=await(await fetch('assets/logo-gudang.svg')).blob();const logo=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(image);});let cards=[];for(let n=0;n<rows.length;n++){cards.push(labelCard(rows[n],base).replace('src="assets/logo-gudang.svg"',`src="${logo}"`));if(n%50===0){if(btn)btn.textContent=`Menyiapkan ${n+1}/${rows.length}…`;await new Promise(r=>setTimeout(r,0));}}const html=`<!doctype html><html lang="id"><meta charset="utf-8"><title>Label Lokatika (${rows.length})</title><style>${css}</style><div class="no-print"><h1>${rows.length} label Lokatika</h1><p>Dibuat ${esc(new Date().toLocaleString('id-ID'))}. QR mengikuti alamat ${esc(base)}. Lokator masih usulan. Cetak A4, skala 100%.</p><button onclick="window.print()">Cetak / Simpan PDF</button></div><main class="labels">${cards.join('')}</main></html>`;download(`Lokatika-${ui.lblKind}-${rows.length}-label.html`,html,'text/html;charset=utf-8');toast(`${rows.length} label berhasil diunduh.`);}finally{if(btn){btn.disabled=false;btn.textContent='Unduh semua label (HTML)';}}}
 
 // ====================== Transaksi ======================
-function txRows() { const q = ui.txQ.trim().toUpperCase(); return getState().tx.filter(t => inPeriod(t, ui.txP) && (!ui.txType || t.type === ui.txType) && (!q || `${t.sku} ${itemOf(t.sku)?.n || ''} ${t.by} ${t.slot} ${t.to} ${t.ref}`.toUpperCase().includes(q))); }
+function txRows() { const q = ui.txQ.trim().toUpperCase(); return getState().tx.filter(t => inPeriod(t, ui.txPer) && (!ui.txType || t.type === ui.txType) && (!q || `${t.sku} ${itemOf(t.sku)?.n || ''} ${t.by} ${t.slot} ${t.to} ${t.ref}`.toUpperCase().includes(q))); }
 function txPage() {
-  const rows = txRows(), per = getState().tx.filter(t => inPeriod(t, ui.txP)), types = byType(per), users = byUser(per);
-  const days = ui.txP === 'hari' ? null : daily(ui.txP === '7' ? 7 : 30);
-  const chips = `<div class="lk-chips">${PERIODS.map(([k, t]) => `<button type="button" class="${ui.txP === k ? 'on' : ''}" data-txp="${k}">${t}</button>`).join('')}</div>`;
-  return `<div class="tx-top">${chips}<div class="tx-actions"><button class="btn small" data-act="tx-csv">Ekspor CSV</button><button class="btn small" data-act="adjust">Koreksi stok</button></div></div>
+  const P = ui.txPer, rows = txRows(), per = getState().tx.filter(t => inPeriod(t, P)), types = byType(per), users = byUser(per);
+  const single = P.p === 'hari' || (P.p === 'range' && P.from && P.from === P.to), days = single ? null : seriesFor(P, per);
+  const chips = periodControls(P, 'tx', `<div class="lk-period-r">${exportButtons('tx')}<button class="btn small" data-act="adjust">Koreksi stok</button></div>`);
+  return `<div class="tx-top">${chips}</div>
   <div class="tx-kpis">${types.map(x => `<button type="button" class="tx-kpi s-b-${x.k} ${ui.txType === x.k ? 'on' : ''}" data-txt="${x.k}"><b>${fmt(x.n)}</b><span>${TYPE_SHORT[x.k]}</span></button>`).join('')}<div class="tx-kpi total"><b>${fmt(per.length)}</b><span>Total</span></div></div>
   <div class="dash-grid">
-    <section class="panel span2"><header><h2>${days ? `Per hari · ${days.length} hari` : 'Per jam · hari ini'}</h2></header><div class="pad">${days ? stackChart(days) : hourChart(per)}${days ? legend() : ''}</div></section>
+    <section class="panel span2"><header><h2>${days ? 'Per hari' : 'Per jam'} · ${esc(periodLabel(P))}</h2></header><div class="pad">${days ? stackChart(days) : hourChart(per)}${days ? legend() : ''}</div></section>
     <section class="panel"><header><h2>Komposisi</h2></header><div class="pad">${donut(types)}</div></section>
     <section class="panel span2"><header><h2>Per petugas</h2></header><div class="pad">${hbars(users.slice(0, 8).map(u => ({ label: u.by, v: u.n })), { cls: 's-in', fmtv: n => fmt(n) + ' trx' })}</div></section>
     <section class="panel"><header><h2>Jam sibuk</h2></header><div class="pad">${hourChart(per, { h: 170 })}</div></section>
@@ -696,7 +696,8 @@ function render() {
 function bind() {
   if (route === 'denah') bindLayout();
   if (route === 'stok') bindStock($('#main'), ui.stock, render, sku => skuDialog(sku));
-  $$('[data-txp]').forEach(b => b.onclick = () => { ui.txP = b.dataset.txp; ui.txN = 50; render(); });
+  if (route === 'transaksi') bindPeriod($('#main'), 'tx', ui.txPer, () => { ui.txN = 50; render(); });
+  $$('[data-txexp]').forEach(b => b.onclick = () => { const r = txRows(); if (!r.length) return toast('Tidak ada transaksi pada periode ini.'); exportTx(r, ui.txPer, b.dataset.txexp); toast(`${fmt(r.length)} transaksi disimpan ke ${b.dataset.txexp === 'xlsx' ? 'Excel' : 'CSV'}.`); });
   $$('[data-txmore]').forEach(b => b.onclick = () => { ui.txN += 50; render(); });
   $$('[data-txt]').forEach(b => b.onclick = () => { ui.txType = ui.txType === b.dataset.txt ? '' : b.dataset.txt; render(); });
   $$('[data-rtab]').forEach(b => b.onclick = () => { ui.recTab = b.dataset.rtab; render(); });

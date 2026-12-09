@@ -2,8 +2,9 @@
 // Semua angka dihitung dari state.tx yang sama (tersinkron lewat server).
 import { getState, getData, view, itemOf, TX } from './store.js';
 import { esc, fmt, tag, csv, download, today } from './ui.js';
+import { downloadXlsx } from './xlsx.js';
 
-export const PERIODS = [['hari', 'Hari ini'], ['7', '7 hari'], ['30', '30 hari'], ['semua', 'Semua']];
+export const PERIODS = [['hari', 'Hari ini'], ['7', '7 hari'], ['30', '30 hari'], ['bulan', 'Bulan ini'], ['semua', 'Semua']];
 export const TYPE_ORDER = ['out', 'in', 'count', 'relocate', 'adjust'];
 export const TYPE_SHORT = { out: 'Ambil', in: 'Masuk', count: 'Hitung', relocate: 'Pindah', adjust: 'Koreksi' };
 const DAY = 864e5;
@@ -11,11 +12,78 @@ const DAY = 864e5;
 export function since(p) {
   if (p === 'semua') return 0;
   const d = new Date(); d.setHours(0, 0, 0, 0);
-  if (p !== 'hari') d.setDate(d.getDate() - (Number(p) - 1));
+  if (p === 'bulan') d.setDate(1);
+  else if (p !== 'hari') d.setDate(d.getDate() - (Number(p) - 1));
   return d.getTime();
 }
-export const inPeriod = (t, p) => new Date(t.at).getTime() >= since(p);
-export const picks = (p = 'hari', by = '') => getState().tx.filter(t => t.type === 'out' && inPeriod(t, p) && (!by || t.by === by));
+// Periode: string ('hari','7','30','bulan','semua') atau objek { p, from, to } — p 'range' memakai tanggal dari–sampai (YYYY-MM-DD, inklusif).
+const dayStart = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).getTime(); };
+export function bounds(per) {
+  const o = typeof per === 'string' ? { p: per } : (per || { p: 'semua' });
+  if (o.p === 'range' && (o.from || o.to)) return [o.from ? dayStart(o.from) : 0, o.to ? dayStart(o.to) + 864e5 - 1 : Infinity];
+  return [since(o.p === 'range' ? 'semua' : o.p), Infinity];
+}
+export const inPeriod = (t, per) => { const [a, b] = bounds(per), x = new Date(t.at).getTime(); return x >= a && x <= b; };
+export const picks = (per = 'hari', by = '') => getState().tx.filter(t => t.type === 'out' && inPeriod(t, per) && (!by || t.by === by));
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const dmy = s => { const [y, m, d] = s.split('-'); return `${d}/${m}/${y}`; };
+export function periodLabel(per) {
+  const o = typeof per === 'string' ? { p: per } : per;
+  if (o.p === 'range') return o.from && o.to ? (o.from === o.to ? dmy(o.from) : `${dmy(o.from)} – ${dmy(o.to)}`) : o.from ? `sejak ${dmy(o.from)}` : o.to ? `sampai ${dmy(o.to)}` : 'Semua';
+  return (PERIODS.find(x => x[0] === o.p) || [, 'Semua'])[1];
+}
+export function periodSlug(per) {
+  const o = typeof per === 'string' ? { p: per } : per;
+  if (o.p === 'range') return `${o.from || 'awal'}_sd_${o.to || today()}`;
+  if (o.p === 'hari') return today();
+  if (o.p === 'bulan') return today().slice(0, 7);
+  return o.p === 'semua' ? 'semua' : `${o.p}-hari-sd-${today()}`;
+}
+// Seri harian yang mengikuti periode (dibatasi 62 hari agar grafik terbaca)
+export function seriesFor(per, rows) {
+  const o = typeof per === 'string' ? { p: per } : per;
+  let [a, b] = bounds(o); const end = b === Infinity ? new Date() : new Date(b);
+  if (!a) { const first = rows.length ? Math.min(...rows.map(t => new Date(t.at).getTime())) : Date.now(); a = first; }
+  const days = Math.max(1, Math.min(62, Math.round((new Date(end).setHours(0, 0, 0, 0) - new Date(a).setHours(0, 0, 0, 0)) / 864e5) + 1));
+  return daily(days, rows, end);
+}
+// Kontrol periode: tombol cepat + rentang tanggal. pre = awalan atribut data (mis. 'p' → data-pp, data-pfrom, data-pto)
+export function periodControls(per, pre, extra = '') {
+  const t = ymd(new Date());
+  return `<div class="lk-period"><div class="lk-chips" role="tablist">${PERIODS.map(([k, l]) => `<button type="button" class="${per.p === k ? 'on' : ''}" data-${pre}p="${k}" role="tab" aria-selected="${per.p === k}">${l}</button>`).join('')}</div>
+    <div class="lk-range ${per.p === 'range' ? 'on' : ''}"><span>Tanggal</span><input type="date" data-${pre}from value="${esc(per.from || '')}" max="${t}" aria-label="Dari tanggal"><i>–</i><input type="date" data-${pre}to value="${esc(per.to || '')}" max="${t}" aria-label="Sampai tanggal">${per.p === 'range' ? `<button type="button" class="lk-x" data-${pre}p="${PERIODS[0][0]}" aria-label="Hapus rentang tanggal">×</button>` : ''}</div>${extra}</div>`;
+}
+export function bindPeriod(root, pre, per, rerender) {
+  root.querySelectorAll(`[data-${pre}p]`).forEach(b => b.onclick = () => { per.p = b.getAttribute(`data-${pre}p`); if (per.p !== 'range') { per.from = ''; per.to = ''; } per.n = 0; rerender(); });
+  const f = root.querySelector(`[data-${pre}from]`), t = root.querySelector(`[data-${pre}to]`);
+  const apply = () => { per.from = f.value; per.to = t.value; if (per.from && per.to && per.from > per.to) [per.from, per.to] = [per.to, per.from]; per.p = (per.from || per.to) ? 'range' : 'hari'; per.n = 0; rerender(); };
+  if (f) f.onchange = apply; if (t) t.onchange = apply;
+}
+export const exportButtons = (pre = 'x') => `<div class="lk-export"><span>Simpan</span><button type="button" data-${pre}exp="xlsx" title="Unduh file Excel (.xlsx)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5M9 12l4 5m0-5-4 5"/></svg>Excel</button><button type="button" data-${pre}exp="csv" title="Unduh file CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>CSV</button></div>`;
+// Simpan tabel: Excel (semua sheet) atau CSV (sheet pertama)
+export function saveTable(base, sheets, kind) {
+  if (kind === 'xlsx') return downloadXlsx(`${base}.xlsx`, sheets);
+  download(`${base}.csv`, csv(sheets[0].rows), 'text/csv;charset=utf-8');
+}
+const localTime = iso => { const d = new Date(iso); return `${ymd(d)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+export function txSheet(rows, name = 'Transaksi') {
+  return { name, rows: [['Tanggal & jam', 'Kegiatan', 'Kode barang', 'Nama barang', 'Jumlah', 'Satuan', 'Perubahan stok', 'Box', 'Box tujuan', 'Petugas', 'Dipindai', 'Waktu temu (dtk)', 'Catatan'],
+    ...rows.map(t => [localTime(t.at), TX[t.type] || t.type, t.sku, itemOf(t.sku)?.n || '', t.type === 'relocate' ? '' : Number(t.qty) || 0, t.unit || '', t.d ? Number(t.d) : '', t.slot || '', t.to || '', t.by || '', t.type === 'out' ? (t.verified ? 'ya' : 'tidak') : '', t.dur ? Math.round(t.dur / 1000) : '', [t.ref, t.note].filter(Boolean).join(' · ')])] };
+}
+export function exportTx(rows, per, kind) {
+  const sheets = [txSheet(rows)];
+  const per2 = byType(rows).filter(x => x.n).map(x => [TX[x.k], x.n]);
+  sheets.push({ name: 'Ringkasan', rows: [['Periode', periodLabel(per)], ['Jumlah transaksi', rows.length], ...per2, ['Diekspor', localTime(new Date().toISOString())]] });
+  saveTable(`transaksi-lokatika_${periodSlug(per)}`, sheets, kind);
+}
+export function exportPicks(st, me, kind) {
+  const rows = picks(st, st.mine ? me : ''), agg = aggregate(rows);
+  saveTable(`barang-keluar_${periodSlug(st)}`, [
+    { name: 'Rekap per barang', rows: [['Kode barang', 'Nama barang', 'Jumlah keluar', 'Satuan', 'Kali ambil', 'Box terakhir', 'Petugas', 'Terakhir diambil'], ...agg.map(r => [r.sku, r.it?.n || '', r.qty, r.unit || '', r.n, r.slot || '', [...r.by].join(', '), localTime(r.last)])] },
+    txSheet(rows, 'Rincian pengambilan'),
+  ], kind);
+}
+
 
 export function aggregate(rows) {
   const m = new Map();
@@ -32,8 +100,8 @@ export function unitTotals(rows) {
   for (const t of rows) u[t.unit || '-'] = (u[t.unit || '-'] || 0) + (Number(t.qty) || 0);
   return Object.entries(u).sort((a, b) => b[1] - a[1]);
 }
-export function daily(days = 14, rows = getState().tx) {
-  const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - (days - 1));
+export function daily(days = 14, rows = getState().tx, end = new Date()) {
+  const start = new Date(end); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - (days - 1));
   const out = Array.from({ length: days }, (_, i) => { const d = new Date(start.getTime() + i * DAY); return { d, n: 0, out: 0, in: 0, count: 0, relocate: 0, adjust: 0 }; });
   for (const t of rows) {
     const i = Math.floor((new Date(t.at).getTime() - start.getTime()) / DAY);
@@ -85,16 +153,16 @@ export function donut(parts, { size = 150, label = '', sub = '' } = {}) {
 // ---------------- tampilan "Stok terambil" (dipakai 3 aplikasi) ----------------
 // st = { p: 'hari'|'7'|'30'|'semua', mine: bool, log: bool }
 export function pickedView(st, { me = '', exportBtn = false, compact = false } = {}) {
-  const rows = picks(st.p, st.mine ? me : ''), agg = aggregate(rows), units = unitTotals(rows), users = byUser(rows);
+  const rows = picks(st, st.mine ? me : ''), agg = aggregate(rows), units = unitTotals(rows), users = byUser(rows);
   const ver = rows.length ? rows.filter(t => t.verified).length / rows.length : null;
-  const chips = `<div class="lk-chips" role="tablist">${PERIODS.map(([k, t]) => `<button type="button" class="${st.p === k ? 'on' : ''}" data-pp="${k}" role="tab" aria-selected="${st.p === k}">${t}</button>`).join('')}${me ? `<button type="button" class="mine ${st.mine ? 'on' : ''}" data-pmine="1">Hanya saya</button>` : ''}${exportBtn ? '<button type="button" class="ghost" data-pcsv="1">Ekspor CSV</button>' : ''}</div>`;
+  const chips = periodControls(st, 'p', `<div class="lk-period-r">${me ? `<button type="button" class="lk-mine ${st.mine ? 'on' : ''}" data-pmine="1">Hanya saya</button>` : ''}${exportButtons('p')}</div>`);
   const stat = (v, l, s = '') => `<div class="lk-stat"><b>${v}</b><span>${l}</span>${s ? `<small>${s}</small>` : ''}</div>`;
   const stats = `<div class="lk-stats">${stat(fmt(rows.length), 'kali ambil')}${stat(fmt(agg.length), 'SKU berbeda')}${stat(units.length ? fmt(units[0][1]) : '0', units.length ? esc(units[0][0]) + ' keluar' : 'jumlah keluar', units.length > 1 ? units.slice(1, 3).map(([u, q]) => `${fmt(q)} ${esc(u)}`).join(' · ') : '')}${stat(ver === null ? '—' : Math.round(ver * 100) + '%', 'dipindai', 'verifikasi label box')}</div>`;
-  if (!rows.length) return `${chips}${stats}<div class="lk-empty"><b>Belum ada barang terambil</b><span>${st.p === 'hari' ? 'Hari ini belum ada pengambilan.' : 'Tidak ada pengambilan pada periode ini.'} Catat lewat menu Ambil di iPad atau HP.</span></div>`;
+  if (!rows.length) return `${chips}${stats}<div class="lk-empty"><b>Belum ada barang keluar</b><span>${st.p === 'hari' ? 'Hari ini belum ada pengambilan.' : `Tidak ada pengambilan pada periode ${esc(periodLabel(st))}.`} Catat lewat menu Ambil di iPad atau HP.</span></div>`;
   const top = agg.slice(0, compact ? 5 : 8).map(r => ({ label: r.it?.n || r.sku, sub: `${esc(r.sku)} · ${fmt(r.qty)} ${esc(r.unit || '')}`, v: r.n, sku: r.sku }));
   const charts = compact ? '' : `<div class="lk-grid2">
     <section class="lk-card"><h3>Paling sering diambil</h3>${hbars(top, { fmtv: v => `${v}×` })}</section>
-    <section class="lk-card"><h3>${st.p === 'hari' ? 'Per jam hari ini' : 'Per hari'}</h3>${st.p === 'hari' ? hourChart(rows) : stackChart(daily(st.p === '7' ? 7 : st.p === '30' ? 30 : 30, rows), { keys: ['out'], h: 170 })}
+    <section class="lk-card"><h3>${st.p === 'hari' || (st.p === 'range' && st.from && st.from === st.to) ? 'Per jam' : 'Per hari'} · ${esc(periodLabel(st))}</h3>${st.p === 'hari' || (st.p === 'range' && st.from && st.from === st.to) ? hourChart(rows) : stackChart(seriesFor(st, rows), { keys: ['out'], h: 170 })}
       ${users.length ? `<div class="lk-users">${users.slice(0, 4).map(u => `<span>${esc(u.by)} <b>${u.n}</b></span>`).join('')}</div>` : ''}</section></div>`;
   const table = `<section class="lk-card lk-tablecard"><div class="lk-card-h"><h3>Rekap per barang</h3><button type="button" class="lk-link" data-plog="1">${st.log ? 'Tampilkan rekap' : 'Lihat rincian'}</button></div>
     ${st.log
@@ -103,13 +171,10 @@ export function pickedView(st, { me = '', exportBtn = false, compact = false } =
   return `${chips}${stats}${charts}${table}`;
 }
 export function bindPicked(root, st, rerender, onItem, me = '') {
-  root.querySelectorAll('[data-pp]').forEach(b => b.onclick = () => { st.p = b.dataset.pp; rerender(); });
+  bindPeriod(root, 'p', st, rerender);
+  root.querySelectorAll('[data-pexp]').forEach(b => b.onclick = () => exportPicks(st, me, b.dataset.pexp));
   root.querySelectorAll('[data-pmine]').forEach(b => b.onclick = () => { st.mine = !st.mine; rerender(); });
   root.querySelectorAll('[data-plog]').forEach(b => b.onclick = () => { st.log = !st.log; rerender(); });
-  root.querySelectorAll('[data-pcsv]').forEach(b => b.onclick = () => {
-    const rows = picks(st.p, st.mine ? me : '');
-    download(`stok-terambil-${st.p}-${today()}.csv`, csv([['waktu', 'kode', 'nama', 'jumlah', 'satuan', 'box', 'petugas', 'dipindai', 'waktu_temu_dtk'], ...rows.map(t => [t.at, t.sku, itemOf(t.sku)?.n || '', t.qty, t.unit, t.slot, t.by, t.verified ? 'ya' : 'tidak', t.dur ? Math.round(t.dur / 1000) : ''])]), 'text/csv;charset=utf-8');
-  });
   if (onItem) root.querySelectorAll('.lk-row[data-sku], .lk-log li[data-sku], .lk-hbar[data-sku]').forEach(el => el.onclick = () => onItem(el.dataset.sku));
 }
 
@@ -158,7 +223,7 @@ export function stockView(st, { me = '', exportBtn = false, compact = false } = 
   const filters = `<div class="lk-filter"><input type="search" class="lk-q" placeholder="Cari nama, kode, atau box…" value="${esc(st.q || '')}" aria-label="Cari stok">
     <select class="lk-sel" data-ssort aria-label="Urutkan"><option value="stok" ${st.sort === 'stok' || !st.sort ? 'selected' : ''}>Stok terbanyak</option><option value="nama" ${st.sort === 'nama' ? 'selected' : ''}>Nama A–Z</option><option value="zona" ${st.sort === 'zona' ? 'selected' : ''}>Zona</option></select>
     <select class="lk-sel" data-scat aria-label="Jenis"><option value="">Semua jenis</option>${[...new Set(view().items.map(i => i.cat).filter(Boolean))].sort().map(c => `<option ${st.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-    ${exportBtn ? '<button type="button" class="lk-btn" data-scsv="1">Ekspor CSV</button>' : ''}</div>`;
+    ${exportButtons('s')}</div>`;
   const list = rows.length ? `<div class="lk-rows">${rows.slice(0, n).map(r => `<div class="lk-row stock-row" data-sku="${esc(r.it.c)}"><span class="lk-row-n"><b>${esc(r.it.n)}</b><small>${esc(r.it.c)} · ${r.slot ? tag(r.slot, 'sm') : '<em>belum ada box</em>'}</small></span><span class="lk-pill ${STATUS[r.status][0]}">${STATUS[r.status][1]}${r.status !== 'habis' && Number.isFinite(r.cover) ? `<small>${r.cover > 999 ? '>999' : fmt(Math.round(r.cover))} hr</small>` : ''}</span><span class="lk-row-q stock-q"><b>${fmt(r.s)}</b><small>${esc(r.it.u)}</small></span></div>`).join('')}</div>${rows.length > n ? `<button type="button" class="lk-more" data-smore="1">Tampilkan ${Math.min(50, rows.length - n)} lagi · ${fmt(rows.length - n)} tersisa</button>` : ''}` : '<div class="lk-empty"><b>Tidak ada barang</b><span>Ubah kata kunci atau filter.</span></div>';
   return `${tabs}${stats}${compact ? '' : `<div class="lk-grid2 stock-grid">${catCard}<section class="lk-card"><h3>Satuan di gudang</h3>${hbars(S.units.slice(0, 6).map(([u, q]) => ({ label: u, v: q })), {})}<p class="lk-note">Jumlah antar-satuan tidak dijumlahkan. Status dari laju keluar rata-rata 13 bulan.</p></section></div>`}
   <section class="lk-card lk-tablecard"><div class="lk-card-h"><h3>Daftar stok <small>${fmt(rows.length)} barang</small></h3></div>${filters}${list}</section>`;
@@ -172,7 +237,14 @@ export function bindStock(root, st, rerender, onItem, me = '') {
   const so = root.querySelector('[data-ssort]'); if (so) so.onchange = () => { st.sort = so.value; rerender(); };
   const sc = root.querySelector('[data-scat]'); if (sc) sc.onchange = () => { st.cat = sc.value; st.n = 0; rerender(); };
   root.querySelectorAll('[data-smore]').forEach(b => b.onclick = () => { st.n = (st.n || (root.querySelector('.hp-picked-wrap') ? 20 : 50)) + 50; rerender(); });
-  root.querySelectorAll('[data-scsv]').forEach(b => b.onclick = () => download(`stok-gudang-${today()}.csv`, csv([['kode', 'nama', 'jenis', 'satuan', 'stok', 'box', 'zona', 'status', 'cukup_hari'], ...stockRows(st).map(r => [r.it.c, r.it.n, r.it.cat || '', r.it.u, r.s, r.slot, r.it.z, STATUS[r.status][1], Number.isFinite(r.cover) ? Math.round(r.cover) : ''])]), 'text/csv;charset=utf-8'));
+  root.querySelectorAll('[data-sexp]').forEach(b => b.onclick = () => {
+    const rows = stockRows(st), S = stockSummary();
+    saveTable(`stok-gudang_${today()}`, [
+      { name: 'Stok gudang', rows: [['Kode barang', 'Nama barang', 'Jenis', 'Satuan', 'Stok', 'Box', 'Zona', 'Status', 'Cukup (hari)'], ...rows.map(r => [r.it.c, r.it.n, r.it.cat || '', r.it.u, r.s, r.slot, r.it.z, STATUS[r.status][1], Number.isFinite(r.cover) ? Math.round(r.cover) : ''])] },
+      { name: 'Per satuan', rows: [['Satuan', 'Jumlah di gudang'], ...S.units.map(([u, q]) => [u, q])] },
+      { name: 'Per jenis (PCS)', rows: [['Jenis barang', 'Jumlah PCS'], ...S.cats.map(([c, q]) => [c, q])] },
+    ], b.dataset.sexp);
+  });
   if (onItem) root.querySelectorAll('.lk-row[data-sku], .lk-hbar[data-sku]').forEach(el => el.onclick = () => onItem(el.dataset.sku));
 }
-export const newStockState = () => ({ tab: 'stok', q: '', f: 'semua', sort: 'stok', n: 0, cat: '', p: 'hari', mine: false, log: false });
+export const newStockState = () => ({ tab: 'stok', q: '', f: 'semua', sort: 'stok', n: 0, cat: '', p: 'hari', from: '', to: '', mine: false, log: false });

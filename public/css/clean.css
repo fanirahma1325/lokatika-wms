@@ -367,3 +367,33 @@ body.hp .hp-top #sync-pill { margin-left: auto; }
   body.console .bar-heading { flex: 1 1 auto; min-width: 0; }
   body.console #title { font-size: 18px; }
 }
+
+/* periode tanggal & simpan Excel/CSV */
+.lk-period { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; width: 100%; }
+.lk-period .lk-chips { flex-wrap: wrap; }
+.lk-range { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.lk-range.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.lk-range > span { font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.lk-range i { font-style: normal; color: var(--ink-3); }
+.lk-range input[type="date"] { min-height: 30px; padding: 0 6px; border: 0 !important; box-shadow: none !important; background: transparent; font: 600 13px var(--font); color: var(--ink); width: 132px; }
+.lk-range input[type="date"]:focus { background: var(--surface-2); border-radius: 6px; }
+.lk-x { width: 26px; height: 26px; border: 0; border-radius: 6px; background: var(--surface-2); color: var(--ink-2); font-size: 16px; line-height: 1; cursor: pointer; }
+.lk-period-r { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+.lk-export { display: inline-flex; align-items: center; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #fff; }
+.lk-export > span { padding: 0 10px; font-size: 12px; font-weight: 600; color: var(--ink-3); border-right: 1px solid var(--line); align-self: stretch; display: flex; align-items: center; background: var(--paper); }
+.lk-export button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 0; background: #fff; font: 600 13px var(--font); color: var(--ink); cursor: pointer; }
+.lk-export button + button { border-left: 1px solid var(--line); }
+.lk-export button:hover { background: var(--surface-2); }
+.lk-export button[data-pexp="xlsx"] svg, .lk-export button[data-sexp="xlsx"] svg, .lk-export button[data-txexp="xlsx"] svg, .lk-export button[data-hexp="xlsx"] svg { stroke: #15803d; }
+.lk-export svg { width: 17px; height: 17px; stroke: var(--ink-2); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.lk-mine { min-height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font: 600 13px var(--font); color: var(--ink-2); cursor: pointer; }
+.lk-mine.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+body.console .tx-top { margin-bottom: 14px; }
+#hist-ctl { margin: 4px 0 14px; }
+.lk-filter .lk-export { margin-left: auto; }
+@media (max-width: 760px) {
+  .lk-period-r { margin-left: 0; width: 100%; }
+  .lk-range { width: 100%; } .lk-range input[type="date"] { flex: 1; width: auto; min-width: 0; }
+  .lk-filter .lk-export { margin-left: 0; }
+  .hp-picked-wrap .lk-chips button { padding: 0 10px; }
+}
