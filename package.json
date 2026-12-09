@@ -1,6 +1,6 @@
 {
   "name": "lokatika",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "private": true,
   "type": "module",
   "description": "Lokatika WMS — Backoffice, iPad, dan HP tersinkron lewat Netlify Functions + Blobs",

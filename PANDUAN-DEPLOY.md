@@ -1,4 +1,4 @@
-# Lokatika 4.0 — Panduan Deploy (Netlify + sinkron)
+# Lokatika 5.0 — Panduan Deploy (Netlify + sinkron)
 
 Versi ini menyinkronkan **Backoffice, iPad, dan HP** lewat server kecil (Netlify Functions + Netlify Blobs).
 Data, transaksi, dan akun disimpan di server, jadi semua perangkat melihat data yang sama.
@@ -61,7 +61,18 @@ npx netlify-cli deploy --prod
 
 Sesi: admin 8 jam, petugas 12 jam. Salah password 5× → akun dikunci 60 detik.
 
+## Yang baru di 5.0
+
+- **Semua menu kerja di depan.** iPad: Cari · Ambil · Simpan · Hitung · Stok · Peta · Lainnya, dan halaman depan berisi tombol besar. HP: Cari · Ambil · Simpan · Hitung · Stok.
+- **Stok gudang** di ketiga aplikasi: jumlah barang yang ada sekarang (status Aman/Menipis/Habis, per jenis, per satuan, cari & filter, ekspor CSV). Tab **Barang keluar** berisi rekap pengambilan.
+- **Transaksi bergrafik** di Backoffice: per hari, komposisi, per petugas, jam sibuk.
+- **Ringkasan, Denah & slotting, Rekomendasi** dibuat ringkas; analisis lengkap dilipat.
+- **Tema light & clean** (`public/css/clean.css`, dimuat paling akhir di semua halaman): hanya tampilan, tidak mengubah ID/class/JS. Logo `assets/logo-gudang.svg` diberi `textLength` agar tulisan tidak terpotong di perangkat mana pun.
+- **Tika**, asisten gudang (tombol mengambang di iPad & HP). Tanpa pengaturan apa pun Tika menjawab dari data Lokatika (offline).
+
 ## Opsional
+
+- **Tika dengan AI** — isi environment variable `ANTHROPIC_API_KEY` (kunci API Anthropic) di Netlify → Project configuration → Environment variables, lalu deploy ulang. Pertanyaan bebas akan dijawab AI dengan data gudang sebagai konteks. Model bisa diganti lewat `LOKATIKA_AI_MODEL` (bawaan: `claude-haiku-5-5`). Pemakaian API berbayar sesuai akun Anthropic.
 
 - **Environment variable `LOKATIKA_SECRET`** (Site configuration → Environment variables): isi teks acak panjang
   untuk kunci tanda tangan sesi. Jika kosong, server membuat kunci sendiri dan menyimpannya di Blobs.
