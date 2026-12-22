@@ -43,11 +43,13 @@ const SEED = [
 ];
 
 // ---------- penyimpanan ----------
-let _store = null;
+// Store dibuat ulang di setiap permintaan. Token akses Netlify Blobs berlaku per permintaan dan kedaluwarsa,
+// jadi store yang disimpan dari permintaan sebelumnya memicu "Failed to decode token: Token expired".
+let _getStore = null;
 async function store() {
   if (globalThis.__LOKATIKA_STORE__) return globalThis.__LOKATIKA_STORE__;   // uji lokal
-  if (!_store) { const { getStore } = await import('@netlify/blobs'); _store = getStore({ name: 'lokatika', consistency: 'strong' }); }
-  return _store;
+  if (!_getStore) ({ getStore: _getStore } = await import('@netlify/blobs'));
+  return _getStore({ name: 'lokatika', consistency: 'strong' });
 }
 const getJSON = async k => (await store()).get(k, { type: 'json' });
 const setJSON = async (k, v) => (await store()).setJSON(k, v);
