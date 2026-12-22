@@ -1,9 +1,9 @@
 // Lokatika HP — prototipe pemindaian dengan kamera ponsel.
-// Alur: pilih mode (Cari / Ambil / Simpan / Hitung / Peta) → pindai barang atau label box → catat. Data sama dengan iPad & backoffice.
+// Alur: pilih mode (Cari / Ambil / Simpan / Hitung / Peta), plus Pindah box dari kartu barang → pindai barang atau label box → catat. Data sama dengan iPad & backoffice.
 import { boot, view, getState, getMode, onChange, record, resolveCode, search, itemOf, contents, setClient } from './store.js';
 import { mountSync, mountAccount } from './syncbar.js';
 import { $, $$, esc, fmt, tag, zoneChip, classChip, toast, floorSvg, elevation, bayZones } from './ui.js';
-import { parseSlot } from './layout.js';
+import { parseSlot, slotsOf } from './layout.js';
 import { recommendSlots, orderCheck, CONDITIONS } from './advisor.js';
 import { onScan } from './hid.js';
 import { catOf, thumb, tileBg } from './etiket.js';
@@ -15,6 +15,7 @@ let me = null;   // akun petugas yang sedang masuk
 const operator = () => (me && me.exp > Date.now() ? me.nama || me.user : '');
 let pickSt = newStockState();
 let mapSeg = null, mapTarget = null;   // rak yang dipilih & box tujuan di peta
+let move = null;                       // alur pindah box: { it, from, to }
 let mode = 'cari', flow = null, controls = null, last = { code: '', at: 0 }, recent = [];
 
 // ---------------- kamera ----------------
@@ -61,6 +62,7 @@ function onCode(raw, via) {
   if (mode === 'cari') return r.kind === 'item' ? showItem(r.id) : showBox(r.id);
   if (mode === 'ambil' || mode === 'simpan') return flowScan(r);
   if (mode === 'hitung') return r.kind === 'slot' ? showCount(r.id) : showCount(view().slotOf[r.id], r.id);
+  if (mode === 'pindah') return r.kind === 'slot' ? chooseTarget(r.id) : beginMove(r.id);
   if (mode === 'peta') return mapTo(r.kind === 'slot' ? r.id : view().slotOf[r.id], r.kind === 'item' ? r.id : null);
 }
 
@@ -121,7 +123,7 @@ function renderPicked() {
   bindStock(el, pickSt, renderPicked, c => { setMode('cari'); showItem(c); }, operator());
 }
 function setMode(m) {
-  mode = m; flow = null; $$('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  mode = m; flow = null; move = null; $$('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
   document.body.classList.toggle('hp-picked', m === 'stok');
   document.body.classList.toggle('hp-map', m === 'peta');
   if (m === 'stok') { stopCam(); setStep(''); renderPicked(); return; }
@@ -201,8 +203,8 @@ function showItem(code) {
     <div class="hp-facts"><div><b>${fmt(Math.round((it.xd || 0) * 30))}</b><span>keluar/bulan</span></div><div><b>${r.cover === null ? '—' : fmt(Math.round(r.cover))}</b><span>hari cukup</span></div><div><b>${esc(it.z)}</b><span>zona</span></div></div>
     <div class="hp-alert ${r.verdict === 'jangan' ? 'bad' : r.verdict === 'pesan' ? 'warn' : 'ok'}"><b>${r.label}</b> ${esc(r.why)}</div>
     ${miniMap(slot)}
-    <div class="hp-acts"><button data-go="ambil">Ambil</button><button data-go="simpan">Simpan</button><button data-go="hitung">Hitung</button><button data-go="peta">Peta</button></div></article>`;
-  $$('[data-go]').forEach(b => b.onclick = () => { const g = b.dataset.go; setMode(g); if (g === 'peta') return mapTo(slot, code); g === 'hitung' ? showCount(slot, code) : beginFlow(code); });
+    <div class="hp-acts"><button data-go="ambil">Ambil</button><button data-go="simpan">Simpan</button><button data-go="hitung">Hitung</button><button data-go="pindah">Pindah box</button><button data-go="peta">Peta</button></div></article>`;
+  $$('[data-go]').forEach(b => b.onclick = () => { const g = b.dataset.go; if (g === 'pindah') return beginMove(code); setMode(g); if (g === 'peta') return mapTo(slot, code); g === 'hitung' ? showCount(slot, code) : beginFlow(code); });
 }
 function showBox(slot) {
   const list = contents(slot);
@@ -215,6 +217,60 @@ function showList(list, title, slot = null) {
     ${slot && list.length ? `<button class="hp-go" id="count-box">Hitung box ini</button>` : ''}</article>`;
   $$('.hp-list [data-c]').forEach(b => b.onclick = () => mode === 'peta' ? mapTo(view().slotOf[b.dataset.c], b.dataset.c) : (mode === 'ambil' || mode === 'simpan') ? beginFlow(b.dataset.c) : showItem(b.dataset.c));
   const cb = $('#count-box'); if (cb) cb.onclick = () => { setMode('hitung'); showCount(slot); };
+}
+
+// ---------------- pindah box ----------------
+// Alur: barang → pindai/pilih box tujuan → periksa → catat. Lokasi diperbarui, kode barang tetap.
+function beginMove(code) {
+  const it = itemOf(code); if (!it) return toast('Barang tidak ditemukan.', true);
+  mode = 'pindah'; flow = null; stopCam();
+  $$('#modes button').forEach(b => b.classList.remove('on'));
+  document.body.classList.remove('hp-map', 'hp-picked');
+  move = { it, from: view().slotOf[it.c] || '', to: '' };
+  renderMove();
+}
+function chooseTarget(raw) {
+  if (!move) return;
+  const r = resolveCode(raw);
+  if (r.kind !== 'slot') { feedback(false); return toast(r.kind === 'item' ? 'Itu label barang. Pindai label box tujuan.' : `Kode box ${String(raw).trim()} tidak ada di denah.`, true); }
+  if (r.id === move.from) { feedback(false); return toast(`Barang sudah di box ${r.id}. Pilih box lain.`, true); }
+  feedback(true); move.to = r.id; renderMove();
+}
+function renderMove() {
+  const m = move, s = getState(), v = view();
+  const empties = slotsOf(s.layout).filter(x => !(s.assign[x.code] || []).length && x.code !== m.from).sort((a, b) => a.dist - b.dist).slice(0, 6);
+  const others = m.to ? (s.assign[m.to] || []).filter(c => c !== m.it.c).map(itemOf).filter(Boolean) : [];
+  setStep(m.to ? 'Langkah 3 · Periksa box tujuan, lalu <b>pindahkan</b>.' : 'Langkah 2 · Pindai <b>label box tujuan</b>, ketik kodenya, atau pilih box kosong.');
+  $('#res').innerHTML = `<article class="hp-card hp-move">${itemHead(m.it)}
+    <div class="hp-where"><span>Sekarang di</span>${m.from ? tag(m.from, 'xl') : '<b>Belum punya box</b>'}</div>
+    ${m.to ? `<div class="hp-move-to"><span>Pindah ke</span>${tag(m.to, 'xl')}</div>
+      ${others.length ? `<div class="hp-alert warn"><b>Box tujuan sudah berisi ${others.length} barang lain:</b> ${others.slice(0, 3).map(x => esc(x.n)).join(', ')}${others.length > 3 ? ', …' : ''}. Barang akan digabung di box ini.</div>` : '<div class="hp-alert ok"><b>Box tujuan kosong.</b></div>'}
+      ${miniMap(m.to)}
+      <button class="hp-go" id="mv-save">Pindahkan ke ${esc(m.to)}</button>
+      <button class="hp-skip" id="mv-change">Ganti box tujuan</button>`
+    : `<form class="hp-manual hp-mv-form" id="mv-form"><input name="to" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Kode box tujuan, mis. F02-1-03" aria-label="Kode box tujuan"><button>Pilih</button></form>
+      <p class="hp-hint">Atau buka kamera di atas dan pindai label box tujuan. Box kosong terdekat dari pintu:</p>
+      <div class="hp-chips">${empties.map(e => `<button type="button" data-to="${e.code}">${e.code}</button>`).join('') || '<span class="hp-hint">Tidak ada box kosong.</span>'}</div>
+      <button class="hp-skip" id="mv-cam">Buka kamera untuk pindai box</button>`}
+  </article>`;
+  const f = $('#mv-form'); if (f) f.onsubmit = e => { e.preventDefault(); chooseTarget(e.target.to.value); };
+  $$('#res [data-to]').forEach(b => b.onclick = () => chooseTarget(b.dataset.to));
+  const cam = $('#mv-cam'); if (cam) cam.onclick = () => { startCam(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const ch = $('#mv-change'); if (ch) ch.onclick = () => { move.to = ''; renderMove(); };
+  const sv = $('#mv-save'); if (sv) sv.onclick = saveMove;
+}
+async function saveMove() {
+  const m = move, by = await needOperator(); if (!by) return;
+  try {
+    await record({ type: 'relocate', sku: m.it.c, to: m.to, slot: m.from, by, user: me?.user, note: 'Dipindah dari HP' });
+    feedback(true); toast(`Dipindah ke ${m.to}.`);
+    $('#res').innerHTML = `<article class="hp-card done">${itemHead(m.it)}
+      <div class="hp-alert ok"><b>Pindah box tercatat.</b> ${m.from ? `${esc(m.from)} → ` : ''}${esc(m.to)}. Jangan lupa pindahkan fisik etiketnya ke box baru.</div>
+      <button class="hp-go" id="again">Selesai</button></article>`;
+    setStep('');
+    $('#again').onclick = () => setMode('cari');
+    move = null;
+  } catch (err) { feedback(false); if (err.auth) { me = null; renderWho(); } toast(err.message, true); }
 }
 
 // ---------------- hitung ----------------

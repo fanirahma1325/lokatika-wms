@@ -166,6 +166,7 @@ export function record(t) {
     if (t.type === 'relocate') {
       const to = parseSlot(t.to)?.code;
       if (!to || !view().slotMap.has(to)) throw Error('Kode box tujuan tidak ada di denah.');
+      if (to === view().slotOf[it.c]) throw Error(`Barang sudah berada di box ${to}. Pilih box lain.`);
       for (const k of Object.keys(s.assign)) s.assign[k] = s.assign[k].filter(c => c !== it.c);
       (s.assign[to] ||= []).push(it.c);
       for (const k of Object.keys(s.assign)) if (!s.assign[k].length) delete s.assign[k];
