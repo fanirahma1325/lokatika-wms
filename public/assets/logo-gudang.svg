@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 250 64" width="250" height="64" role="img" aria-label="Mustaka Rani">
+  <path d="M4 22 L11 8 L18 18 L25 4 L32 18 L39 8 L46 22 Z" fill="#c39b45"/>
+  <rect x="4" y="24" width="42" height="5" rx="2" fill="#c39b45"/>
+  <text x="54" y="34" textLength="188" lengthAdjust="spacingAndGlyphs" font-family="Georgia, 'Times New Roman', serif" font-size="34" font-style="italic" font-weight="700" fill="#0f3d30">mustaka rani</text>
+  <text x="56" y="56" textLength="150" lengthAdjust="spacingAndGlyphs" font-family="Avenir Next, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" letter-spacing="3" fill="#c0587a">GUDANG ETIKET</text>
+</svg>

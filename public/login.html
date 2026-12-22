@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="id" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#103c32">
+<meta name="robots" content="noindex">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Login Admin · Lokatika Kendali</title>
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/theme.css">
+<link rel="stylesheet" href="css/admin-login.css"><link rel="stylesheet" href="css/unify.css"><link rel="stylesheet" href="css/clean.css">
+</head>
+<body class="login-page">
+<main class="login-shell" aria-labelledby="login-heading">
+  <section class="login-hero" aria-label="Informasi Lokatika Kendali">
+    <div class="hero-brand">
+      <span class="hero-logo"><img src="assets/logo-gudang.svg" alt="Logo gudang"></span>
+      <div class="hero-brand-name"><strong>Lokatika</strong><span>KENDALI GUDANG</span></div>
+    </div>
+    <div class="hero-content">
+      <span class="hero-kicker"><span class="hero-kicker-dot"></span> WORKSPACE MANAGEMENT SYSTEM</span>
+      <h2>Kelola gudang dengan <em>lebih terarah.</em></h2>
+      <p>Satu ruang kerja untuk melihat kondisi persediaan, mengatur lokasi penyimpanan, dan memantau operasional gudang.</p>
+      <div class="hero-features" aria-label="Fitur utama">
+        <div class="hero-feature"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V10M10 19V5M16 19v-7M22 19H2"/></svg></span><span><b>Ringkasan kinerja</b><small>Informasi penting dalam satu dashboard</small></span></div>
+        <div class="hero-feature"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2zm0 0v14m6-12v14"/></svg></span><span><b>Denah &amp; penempatan</b><small>Pantau tata letak dan lokasi box</small></span></div>
+        <div class="hero-feature"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg></span><span><b>Master SKU &amp; transaksi</b><small>Kelola katalog dan riwayat kegiatan</small></span></div>
+      </div>
+    </div>
+    <p class="hero-bottom">LOKATIKA <span>·</span> BACKOFFICE ADMIN</p>
+    <div class="hero-decoration" aria-hidden="true"><span></span><span></span><span></span></div>
+  </section>
+  <section class="login-content">
+    <div class="login-topline"><span class="topline-icon" aria-hidden="true">↗</span> AKSES ADMINISTRATOR</div>
+    <div class="login-heading-group">
+      <span class="login-eyebrow">SELAMAT DATANG</span>
+      <h1 id="login-heading">Masuk ke Lokatika</h1>
+      <p>Gunakan akun administrator untuk mengakses dashboard dan pengelolaan gudang.</p>
+    </div>
+    <form id="f" autocomplete="on" class="login-form">
+      <label for="login-username">Nama pengguna</label>
+      <div class="input-shell"><span class="input-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></span><input id="login-username" name="user" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Masukkan nama pengguna" required autofocus></div>
+      <label for="login-password">Password</label>
+      <div class="input-shell pw"><span class="input-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg></span><input id="login-password" name="pass" type="password" autocomplete="current-password" placeholder="Masukkan password" required><button type="button" id="show" aria-label="Tampilkan password">Lihat</button></div>
+      <button class="login-submit" id="go" type="submit">Masuk ke Dashboard <span aria-hidden="true">→</span></button>
+      <p class="err" id="err" role="alert" aria-live="polite"></p>
+    </form>
+    <div class="login-foot">
+      <p>Petugas gudang masuk lewat halaman petugas:</p>
+      <div class="login-links"><a href="masuk.html?next=.%2F">Aplikasi iPad <span aria-hidden="true">↗</span></a><a href="masuk.html?next=hp.html">Halaman HP <span aria-hidden="true">↗</span></a></div>
+      <div class="session-mode"><span class="session-mode-dot" aria-hidden="true"></span><span class="mode" id="mode">Memeriksa sesi…</span></div>
+    </div>
+  </section>
+</main>
+<script type="module">
+  import { currentSession, login, logout } from './js/auth.js';
+  const q = new URLSearchParams(location.search);
+  let raw = q.get('next') || 'admin.html';
+  if (!raw.includes('#') && location.hash) raw += location.hash;   // server mengalihkan tanpa fragmen; browser menyimpannya di URL login
+  const next = /^(admin(\.html)?)(#[\w-]*)?$/.test(raw) ? raw : 'admin.html';   // hanya halaman admin (cegah open redirect)
+  const $ = s => document.querySelector(s);
+  const s = await currentSession();
+  if (s && s.role === 'admin') location.replace(next);
+  const petugasMsg = n => `Akun ${n} adalah akun petugas dan tidak dapat membuka backoffice. Masuk dengan akun admin.`;
+  if (s && s.role !== 'admin') $('#err').textContent = petugasMsg(s.nama || s.user);
+  else if (q.get('peran') === 'petugas') $('#err').textContent = 'Halaman ini khusus admin.';
+  const probe = await fetch('api/session', { cache: 'no-store' }).catch(() => null);
+  const server = !!probe && (probe.headers.get('content-type') || '').includes('application/json');
+  $('#mode').textContent = server ? 'Server sinkron aktif · sesi admin 8 jam' : 'Server sinkron belum aktif — deploy lewat GitHub/Netlify CLI';
+  if (!server) document.querySelector('.session-mode').classList.add('off');
+  $('#show').onclick = () => { const i = $('[name=pass]'); i.type = i.type === 'password' ? 'text' : 'password'; $('#show').textContent = i.type === 'password' ? 'Lihat' : 'Tutup'; };
+  $('#f').onsubmit = async e => {
+    e.preventDefault(); $('#err').textContent = ''; $('#go').disabled = true; $('#go').textContent = 'Memeriksa…';
+    const fd = new FormData(e.target);
+    const r = await login(fd.get('user'), fd.get('pass'));
+    if (r.ok && r.session.role === 'admin') return location.replace(next);
+    if (r.ok) { await logout(); r.error = petugasMsg(r.session.nama || r.session.user); }
+    $('#err').textContent = r.error; $('#go').disabled = false; $('#go').innerHTML = 'Masuk ke Dashboard <span aria-hidden="true">→</span>';
+    $('[name=pass]').select();
+  };
+</script>
+</body>
+</html>

@@ -1,0 +1,114 @@
+/* Lokatika 4.0 — komponen bersama Backoffice, iPad, dan HP.
+   Satu bahasa visual: hijau pandan (--emerald-*) untuk struktur, emas (--gold-*) untuk aksi pindai,
+   status sinkron dan chip akun yang sama di ketiga tampilan. */
+:root {
+  --lk-ok: #2e9164; --lk-ok-soft: #e8f5ee;
+  --lk-warn: #b7791f; --lk-warn-soft: #fbf3e2;
+  --lk-bad: #c0392b; --lk-bad-soft: #fbeceb;
+  --lk-radius: 12px;
+  --lk-shadow: 0 10px 30px rgba(16, 48, 42, .12);
+}
+
+/* ---------- status sinkron ---------- */
+.lk-sync { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line, #e4e1d6); background: var(--surface, #fff); color: var(--ink-2, #4c5f58); font: 600 12px/1 var(--font, system-ui); cursor: pointer; white-space: nowrap; user-select: none; transition: background .2s, border-color .2s; }
+.lk-sync i { width: 8px; height: 8px; border-radius: 50%; background: var(--lk-ok); box-shadow: 0 0 0 0 rgba(46, 145, 100, .5); flex: none; }
+.lk-sync b { font-weight: 700; color: var(--ink, #10302a); }
+.lk-sync small { font-size: 11px; color: var(--ink-3, #6f7f78); font-weight: 500; }
+.lk-sync.ok { background: var(--lk-ok-soft); border-color: #cfe7da; }
+.lk-sync.ok i { animation: lk-pulse 2.4s ease-out infinite; }
+.lk-sync.warn { background: var(--lk-warn-soft); border-color: #eedcb4; }
+.lk-sync.warn i { background: var(--lk-warn); }
+.lk-sync.bad { background: var(--lk-bad-soft); border-color: #f1cbc7; }
+.lk-sync.bad i { background: var(--lk-bad); }
+.lk-sync.spin i { animation: lk-spin .6s linear infinite; border-radius: 2px; }
+.lk-sync:focus-visible { outline: 3px solid var(--gold-500, #c39b45); outline-offset: 2px; }
+.lk-sync.compact { padding: 0 10px; min-height: 30px; }
+@keyframes lk-pulse { 0% { box-shadow: 0 0 0 0 rgba(46, 145, 100, .45); } 70% { box-shadow: 0 0 0 7px rgba(46, 145, 100, 0); } 100% { box-shadow: 0 0 0 0 rgba(46, 145, 100, 0); } }
+@keyframes lk-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .lk-sync i { animation: none !important; } }
+
+/* ---------- chip akun ---------- */
+.lk-acct { position: relative; display: inline-flex; }
+.lk-acct-btn { display: inline-flex; align-items: center; gap: 9px; min-height: 40px; padding: 3px 12px 3px 4px; border-radius: 999px; border: 1px solid var(--line, #e4e1d6); background: var(--surface, #fff); color: var(--ink, #10302a); cursor: pointer; font: inherit; }
+.lk-acct-btn:hover { border-color: var(--emerald-600, #1d6650); }
+.lk-acct-btn:focus-visible { outline: 3px solid var(--gold-500, #c39b45); outline-offset: 2px; }
+.lk-ava { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--emerald-800, #0f3d30); color: #fff; font: 700 12px/1 var(--font, system-ui); letter-spacing: .5px; flex: none; }
+.lk-acct-txt { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; text-align: left; }
+.lk-acct-txt b { font-size: 13px; font-weight: 700; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lk-acct-txt small { font-size: 11px; color: var(--ink-3, #6f7f78); }
+.lk-acct-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; min-width: 240px; background: var(--surface, #fff); border: 1px solid var(--line, #e4e1d6); border-radius: var(--lk-radius); box-shadow: var(--lk-shadow); padding: 14px; display: flex; flex-direction: column; gap: 6px; color: var(--ink, #10302a); }
+.lk-acct-menu[hidden] { display: none; }
+.lk-acct-menu p { margin: 0 0 6px; font-size: 13px; line-height: 1.5; }
+.lk-acct-menu p span { color: var(--ink-3, #6f7f78); font-size: 12px; }
+.lk-acct-menu a { display: block; padding: 9px 10px; border-radius: 8px; color: var(--emerald-700, #15503f); font-weight: 650; font-size: 13px; text-decoration: none; }
+.lk-acct-menu a:hover { background: var(--emerald-50, #f3f8f5); }
+.lk-out { margin-top: 4px; min-height: 40px; border-radius: 9px; border: 1px solid #f1cbc7; background: var(--lk-bad-soft); color: var(--lk-bad); font: 700 13px var(--font, system-ui); cursor: pointer; }
+
+/* ---------- iPad: header ---------- */
+.go .top .top-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.go .top .tabs { margin: 0 auto; }
+@media (max-width: 900px) {
+  .go .top .lk-acct-txt, .go .top .lk-sync small { display: none; }
+  .go .top .lk-acct-btn { padding-right: 4px; }
+}
+@media (max-width: 640px) { .go .top .lk-sync b { display: none; } .go .top .lk-sync { padding: 0 9px; } }
+
+/* ---------- HP: header gelap ---------- */
+.hp-top { gap: 8px; }
+.hp-top .hp-title { margin-right: auto; }
+.hp-top .lk-sync { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .18); }
+.hp-top .lk-sync b { color: #fff; }
+.hp-top .lk-sync.ok i { background: #7fe0aa; }
+.hp-top .lk-sync.warn i { background: #f2c063; }
+.hp-top .lk-sync.bad i { background: #ff8a7a; }
+.hp-top .lk-acct-btn { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .22); color: #fff; padding-right: 4px; }
+.hp-top .lk-acct-txt { display: none; }
+.hp-top .lk-ava { background: var(--gold-500, #c39b45); color: #241b06; }
+@media (max-width: 380px) { .hp-top .lk-sync b { display: none; } }
+.hp-foot { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; color: var(--ink-3, #6f7f78); }
+.hp-foot span { color: var(--ink-3, #6f7f78); }
+
+/* ---------- Backoffice ---------- */
+.console .bar-right { margin-left: auto; display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.console #bar-right { display: contents; }
+.console .side-status.off .side-status-dot { background: #f2c063; box-shadow: 0 0 0 4px #f2c06322; }
+@media (max-width: 760px) { .console .bar-right .lk-sync small { display: none; } }
+
+.live-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px; margin: 0 0 22px; }
+@media (max-width: 1000px) { .live-grid { grid-template-columns: 1fr; } }
+.panel.live header h2 { display: flex; align-items: center; gap: 9px; }
+.live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--lk-ok); animation: lk-pulse 2.4s ease-out infinite; }
+.live-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.live-list li { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; row-gap: 2px; padding: 10px 0; border-bottom: 1px solid var(--line-2, #efede5); align-items: center; }
+.live-list li:last-child { border-bottom: 0; }
+.live-list li > span { grid-row: 1 / span 2; }
+.live-list b { font-size: 13.5px; font-weight: 700; color: var(--ink, #10302a); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-list small { font-size: 12px; color: var(--ink-3, #6f7f78); }
+.live-dev, .live-type { display: inline-flex; align-items: center; justify-content: center; min-width: 84px; padding: 5px 10px; border-radius: 8px; font: 700 11px/1.2 var(--font, system-ui); text-align: center; background: var(--emerald-50, #f3f8f5); color: var(--emerald-700, #15503f); border: 1px solid var(--emerald-100, #e6f0eb); }
+.live-dev.hp { background: var(--gold-50, #fbf7ec); color: var(--gold-700, #8a6a22); border-color: var(--gold-100, #f6eedb); }
+.live-dev.backoffice { background: #eef2f7; color: #34507a; border-color: #dde5f0; }
+.live-type.t-out { background: var(--pink-50, #fdf4f7); color: var(--pink-700, #a3415f); border-color: var(--pink-100, #f9e7ed); }
+.live-type.t-in { background: var(--lk-ok-soft); color: #23704d; border-color: #cfe7da; }
+.live-type.t-relocate { background: var(--gold-50, #fbf7ec); color: var(--gold-700, #8a6a22); border-color: var(--gold-100, #f6eedb); }
+.live-type.t-count, .live-type.t-adjust { background: #eef2f7; color: #34507a; border-color: #dde5f0; }
+
+/* ---------- halaman masuk ---------- */
+.login-page .session-mode.off .session-mode-dot { background: #f2c063; box-shadow: 0 0 0 4px #f2c06322; }
+.login-page.petugas .login-links { flex-wrap: wrap; }
+
+/* --- HP polish (4.0) --- */
+.lk-app .hp-title { white-space: nowrap; font-size: 18px; line-height: 1.1; }
+.lk-app .hp-title b { font-size: 12px; letter-spacing: .08em; padding: 2px 6px; margin-left: 4px; border-radius: 6px; background: rgba(232,201,120,.18); vertical-align: middle; }
+.lk-app .hp-modes { box-shadow: 0 8px 12px -10px rgba(16,40,30,.25); }
+.lk-app .hp-item small { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.lk-app .hp-item small.hp-stock { margin-top: 4px; font-size: 14px; color: var(--ink-2, #3b4a43); }
+.lk-app .hp-item small.hp-stock b { font-size: 16px; color: var(--emerald-900, #0d3b2c); margin: 0 2px; }
+@media (max-width: 360px) { .lk-app .hp-top .lk-sync .lk-sync-txt { display: none; } }
+.lk-app .hp-top { gap: 8px; padding-left: 14px; padding-right: 12px; }
+.lk-app .hp-title { flex: 1 1 auto; min-width: 0; }
+.lk-app .hp-top #sync-pill, .lk-app .hp-top #acct { flex: 0 0 auto; }
+@media (max-width: 420px) { .lk-app .hp-logo { height: 22px; } .lk-app .hp-title { font-size: 17px; } }
+@media (max-width: 380px) { .lk-app .hp-logo { display: none; } }
+/* iPad: logo tidak terpotong */
+.go .top .wordmark { flex: none; }
+.go .top .wordmark .mr-logo { flex: none; width: 113px; min-width: 113px; max-width: none; object-fit: contain; }
